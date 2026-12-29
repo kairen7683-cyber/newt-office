@@ -450,8 +450,50 @@ body.theme-draft #formulaEngineBadge {
   color: #475569;
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.draft-seq-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+
+.draft-seq-btn {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1e293b;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.draft-seq-btn:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+#draftDocSeqValue {
+  min-width: 26px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: #1e3a5f;
 }
 
 /* ==================== RIGHT FORM: 내부기안 (A4 canonical 794x1123) ==================== */
@@ -571,7 +613,7 @@ body.theme-draft #formulaEngineBadge {
 }
 
 .draft-sublist {
-  margin: 0 0 28px 18px;
+  margin: 0 0 28px 8px;
 }
 
 .draft-subitem {

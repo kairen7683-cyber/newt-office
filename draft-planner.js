@@ -71,6 +71,7 @@
   let options = Object.assign({}, DEFAULT_OPTIONS);
   let manualOverrides = { title: null, bodyHtml: null };
   let activeDocId = null;
+  let docSeqManuallySet = false;
   let mobileActivePane = 'left'; // 'left' | 'right'
   let userZoomFactor = 1.0; // multiplier on fit-to-width scale
   let externalZoomPct = 100;
@@ -422,18 +423,24 @@
       letter: KOREAN_LETTERS[idx] || String(idx + 1),
       label: item.label,
       value: item.value,
-      detailLines: item.detailLines,
+      detailLines: item.detailLines ? item.detailLines.slice() : null,
     }));
+
+    if (!opt.includeAttachment && subItems.length) {
+      const last = subItems[subItems.length - 1];
+      if (last.detailLines && last.detailLines.length) {
+        last.detailLines[last.detailLines.length - 1] += '  끝.';
+      } else {
+        last.value = `${last.value}  끝.`;
+      }
+    }
 
     const seq = String(opt.docSeq || '01').trim() || '01';
     const docNum = `${o.docPrefix}${dateNums.compact}-${seq}(${dateNums.dotted})`;
     const recvDate = `(${dateNums.dotted})`;
 
-    const para1 = `1. 관련: ${o.regulation}`;
-    const para2 = `2. 위 관련 근거에 의거하여, 본 시설에서는 ${purposeClause} ${josa(pName, '을/를')} 실시하고자 합니다.`;
-    const para3 = `3. 이에 따라 아래와 같이 ${pName} 세부 계획을 수립하여 보고 드립니다.`;
-    const para4Base = `4. 본 계획안이 승인되는 대로 계획된 일정에 따라 프로그램을 안전하고 원활하게 진행할 예정이며, 실시 후 평가(${evaluation}) 및 결과 보고를 충실히 이행하고자 합니다.`;
-    const para4 = opt.includeAttachment ? para4Base : `${para4Base}  끝.`;
+    const para1 = `1. 본 시설에서는 ${purposeClause} ${josa(pName, '을/를')} 실시하고자 합니다.`;
+    const para2 = `2. 이에 따라 아래와 같이 ${pName} 세부 계획을 수립하여 보고 드립니다.`;
     const attachmentLine = opt.includeAttachment ? '붙임  프로그램 계획서 1부.  끝.' : '';
 
     return {
@@ -443,9 +450,7 @@
       title: draftTitle,
       para1,
       para2,
-      para3,
       subItems,
-      para4,
       attachmentLine,
       manager,
       directorLabel: o.directorLabel || '시설장',
@@ -490,10 +495,8 @@
     return (
       `<p class="draft-para">${esc(model.para1)}</p>` +
       `<p class="draft-para">${esc(model.para2)}</p>` +
-      `<p class="draft-para">${esc(model.para3)}</p>` +
       `<div class="draft-below-heading">- 아 래 -</div>` +
       `<div class="draft-sublist">${itemsHtml}</div>` +
-      `<p class="draft-para">${esc(model.para4)}</p>` +
       attachHtml
     );
   }
@@ -566,6 +569,33 @@
     } catch (_) {
       toast('저장 공간이 부족합니다.');
     }
+  }
+
+  function computeNextDocSeqForDate(planDate, excludeDocId) {
+    const targetCompact = formatDocDateNumbers(planDate).compact;
+    const list = readLibrary();
+    let maxSeq = 0;
+    list.forEach((item) => {
+      if (!item || (excludeDocId && item.id === excludeDocId)) return;
+      const itemCompact = formatDocDateNumbers(item.plan?.planDate).compact;
+      if (itemCompact !== targetCompact) return;
+      const parsed = parseInt(item.options?.docSeq || '01', 10);
+      if (Number.isFinite(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    });
+    return String(Math.min(99, maxSeq + 1)).padStart(2, '0');
+  }
+
+  function stepDocSeq(delta) {
+    const cur = parseInt(options.docSeq || '1', 10);
+    const base = Number.isFinite(cur) && cur > 0 ? cur : 1;
+    const next = Math.max(1, Math.min(99, base + (Number(delta) || 0)));
+    options.docSeq = String(next).padStart(2, '0');
+    docSeqManuallySet = true;
+    syncPlanFormFields();
+    renderDraftDocument(false);
+    persistCurrentState();
   }
 
   /* ==================== SHARE LINK ENCODING (#doc=...) ==================== */
@@ -863,8 +893,13 @@
                 </table>
               </div>
               <div class="plan-helper-note">
-                <span>💡 왼쪽 내용을 입력하면 오른쪽 내부기안이 즉시 자동 작성됩니다.</span>
-                <span id="draftDocSeqNote">시행번호 끝자리: -01</span>
+                <span>💡 계획일자 변경 시 시행번호·접수일이 자동 생성됩니다.</span>
+                <span class="draft-seq-stepper" aria-label="시행번호 일련번호 조절">
+                  <span>시행번호</span>
+                  <button type="button" class="draft-seq-btn" onclick="NewtDraftPlanner.stepDocSeq(-1)" aria-label="시행번호 감소">−</button>
+                  <strong id="draftDocSeqValue">-01</strong>
+                  <button type="button" class="draft-seq-btn" onclick="NewtDraftPlanner.stepDocSeq(1)" aria-label="시행번호 증가">+</button>
+                </span>
               </div>
             </div>
           </div>
@@ -1032,10 +1067,6 @@
                 <label for="orgPrefixInput">문서번호 접두어</label>
                 <input id="orgPrefixInput" type="text" />
               </div>
-              <div class="draft-field-group full">
-                <label for="orgRegulationInput">관련 근거 (본문 1번)</label>
-                <input id="orgRegulationInput" type="text" />
-              </div>
               <div class="draft-field-group">
                 <label for="orgRecipientInput">수신인</label>
                 <input id="orgRecipientInput" type="text" />
@@ -1195,8 +1226,8 @@
       if (mirror) mirror.textContent = val || ' ';
     });
 
-    const seqNote = document.getElementById('draftDocSeqNote');
-    if (seqNote) seqNote.textContent = `시행번호 끝자리: -${options.docSeq || '01'}`;
+    const seqVal = document.getElementById('draftDocSeqValue');
+    if (seqVal) seqVal.textContent = `-${String(options.docSeq || '01').trim() || '01'}`;
   }
 
   function syncSyncBadge() {
@@ -1342,6 +1373,10 @@
       el.addEventListener('input', () => {
         const f = el.dataset.field;
         planState[f] = el.value;
+        if (f === 'planDate' && !activeDocId && !docSeqManuallySet) {
+          options.docSeq = computeNextDocSeqForDate(planState.planDate, null);
+          syncPlanFormFields();
+        }
         if (el.tagName === 'TEXTAREA') autoResizeTextarea(el);
         const mirror = view.querySelector(`[data-mirror="${f}"]`);
         if (mirror) mirror.textContent = el.value || ' ';
@@ -1494,10 +1529,8 @@
       : (
         `<p style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para1)}</p>` +
         `<p style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para2)}</p>` +
-        `<p style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para3)}</p>` +
         `<p style="text-align:center;margin:20pt 0 18pt 0;letter-spacing:6pt;font-size:10.5pt;">- 아 래 -</p>` +
         `<table style="border-collapse:collapse;margin:0 0 20pt 14pt;font-family:'Malgun Gothic','맑은 고딕',sans-serif;">${subRowsHtml}</table>` +
-        `<p style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para4)}</p>` +
         (model.attachmentLine ? `<p style="margin:14pt 0 0 0;font-size:10.5pt;">${esc(model.attachmentLine)}</p>` : '')
       );
 
@@ -1635,6 +1668,8 @@
     };
     manualOverrides = { title: null, bodyHtml: null };
     activeDocId = null;
+    docSeqManuallySet = false;
+    options.docSeq = computeNextDocSeqForDate(planState.planDate, null);
     syncAllUI();
     persistCurrentState();
     toast('새 프로그램 계획서가 준비되었습니다.');
@@ -1680,6 +1715,9 @@
       planState.dateTime = isoVal.replace(/-/g, '.');
     } else {
       planState[field] = isoVal;
+      if (field === 'planDate' && !activeDocId && !docSeqManuallySet) {
+        options.docSeq = computeNextDocSeqForDate(planState.planDate, null);
+      }
     }
     syncPlanFormFields();
     renderDraftDocument(false);
@@ -1960,7 +1998,6 @@
     const map = {
       orgNameInput: orgSettings.orgName,
       orgPrefixInput: orgSettings.docPrefix,
-      orgRegulationInput: orgSettings.regulation,
       orgRecipientInput: orgSettings.recipient,
       orgDocSeqInput: options.docSeq || '01',
       orgManagerInput: orgSettings.defaultManager,
@@ -1982,11 +2019,15 @@
 
   function saveSettingsFromModal() {
     const val = (id) => (document.getElementById(id)?.value || '').trim();
-    options.docSeq = val('orgDocSeqInput') || '01';
+    const nextSeq = val('orgDocSeqInput') || '01';
+    if (nextSeq !== options.docSeq) {
+      options.docSeq = nextSeq;
+      docSeqManuallySet = true;
+    }
     saveOrgSettings({
       orgName: val('orgNameInput') || DEFAULT_ORG_SETTINGS.orgName,
       docPrefix: val('orgPrefixInput') || DEFAULT_ORG_SETTINGS.docPrefix,
-      regulation: val('orgRegulationInput') || DEFAULT_ORG_SETTINGS.regulation,
+      regulation: orgSettings.regulation || DEFAULT_ORG_SETTINGS.regulation,
       recipient: val('orgRecipientInput') || DEFAULT_ORG_SETTINGS.recipient,
       defaultManager: val('orgManagerInput') || DEFAULT_ORG_SETTINGS.defaultManager,
       via: val('orgViaInput'),
@@ -2089,10 +2130,15 @@
     openExportModal,
     closeModals,
     generateShareUrl,
+    stepDocSeq,
+    computeNextDocSeqForDate,
     buildInternalDraftModel: () => buildInternalDraftModel(planState, orgSettings, options),
     getState: () => ({ planState: Object.assign({}, planState), orgSettings: Object.assign({}, orgSettings), options: Object.assign({}, options), manualOverrides: Object.assign({}, manualOverrides), isSharedPreview }),
     setField: (field, value) => {
       planState[field] = value;
+      if (field === 'planDate' && !activeDocId && !docSeqManuallySet) {
+        options.docSeq = computeNextDocSeqForDate(planState.planDate, null);
+      }
       syncPlanFormFields();
       renderDraftDocument(false);
       persistCurrentState();
