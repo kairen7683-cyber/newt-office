@@ -63,7 +63,7 @@
   };
 
   const KOREAN_DAYS = ['일', '월', '화', '수', '목', '금', '토'];
-  const KOREAN_LETTERS = ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차'];
+  const KOREAN_LETTERS = ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하'];
 
   let initialized = false;
   let orgSettings = Object.assign({}, DEFAULT_ORG_SETTINGS);
@@ -1361,15 +1361,370 @@
     }
   }
 
+  /* ==================== AUTO-NUMBERING & SMART EDITING ENGINE ==================== */
+  function parseLineMarker(text) {
+    const raw = String(text ?? '');
+    let m;
+
+    // 1. Arabic dot: "1. " or "1."
+    if ((m = raw.match(/^(\s*)(\d+)\.(\s*)(.*)$/))) {
+      const n = parseInt(m[2], 10);
+      const prefix = `${m[1]}${m[2]}.${m[3]}`;
+      return { type: 'numDot', indent: m[1], value: n, space: m[3], prefix, rest: m[4], nextPrefix: `${m[1]}${n + 1}.${m[3]}` };
+    }
+    // 2. Arabic paren: "1) " or "1)"
+    if ((m = raw.match(/^(\s*)(\d+)\)(\s*)(.*)$/))) {
+      const n = parseInt(m[2], 10);
+      const prefix = `${m[1]}${m[2]})${m[3]}`;
+      return { type: 'numParen', indent: m[1], value: n, space: m[3], prefix, rest: m[4], nextPrefix: `${m[1]}${n + 1})${m[3]}` };
+    }
+    // 3. Wrapped paren: "(1) " or "(1)"
+    if ((m = raw.match(/^(\s*)\((\d+)\)(\s*)(.*)$/))) {
+      const n = parseInt(m[2], 10);
+      const prefix = `${m[1]}(${m[2]})${m[3]}`;
+      return { type: 'wrapNum', indent: m[1], value: n, space: m[3], prefix, rest: m[4], nextPrefix: `${m[1]}(${n + 1})${m[3]}` };
+    }
+    // 4. Circled numbers ①–⑮ (U+2460–U+246E)
+    if ((m = raw.match(/^(\s*)([\u2460-\u246E])(\s*)(.*)$/))) {
+      const cp = m[2].charCodeAt(0);
+      const nextSym = String.fromCharCode(cp < 0x246e ? cp + 1 : cp);
+      const prefix = `${m[1]}${m[2]}${m[3]}`;
+      return { type: 'circled', indent: m[1], value: cp - 0x245f, space: m[3], prefix, rest: m[4], nextPrefix: `${m[1]}${nextSym}${m[3]}` };
+    }
+    // 5. Hangul letter dot: "가. " or "가."
+    if ((m = raw.match(/^(\s*)([가나다라마바사아자차카타파하])\.(\s*)(.*)$/))) {
+      const idx = KOREAN_LETTERS.indexOf(m[2]);
+      const nextCh = KOREAN_LETTERS[Math.min(KOREAN_LETTERS.length - 1, idx + 1)];
+      const prefix = `${m[1]}${m[2]}.${m[3]}`;
+      return { type: 'korDot', indent: m[1], value: idx, space: m[3], prefix, rest: m[4], nextPrefix: `${m[1]}${nextCh}.${m[3]}` };
+    }
+    // 6. Hangul letter paren: "가) " or "가)"
+    if ((m = raw.match(/^(\s*)([가나다라마바사아자차카타파하])\)(\s*)(.*)$/))) {
+      const idx = KOREAN_LETTERS.indexOf(m[2]);
+      const nextCh = KOREAN_LETTERS[Math.min(KOREAN_LETTERS.length - 1, idx + 1)];
+      const prefix = `${m[1]}${m[2]})${m[3]}`;
+      return { type: 'korParen', indent: m[1], value: idx, space: m[3], prefix, rest: m[4], nextPrefix: `${m[1]}${nextCh})${m[3]}` };
+    }
+    // 7. Repeating bullets: ◎, •, ·, -
+    if ((m = raw.match(/^(\s*)(◎|•|·|-)(\s*)(.*)$/))) {
+      const prefix = `${m[1]}${m[2]}${m[3]}`;
+      return { type: 'bullet', indent: m[1], value: m[2], space: m[3], prefix, rest: m[4], nextPrefix: prefix };
+    }
+    return null;
+  }
+
+  function findFirstTextNode(el) {
+    if (!el) return null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    return walker.nextNode();
+  }
+
+  function renumberSublist(sublistEl) {
+    if (!sublistEl) return;
+    let idx = 0;
+    Array.from(sublistEl.children).forEach((child) => {
+      if (!child.classList.contains('draft-subitem')) return;
+      const keyEl = child.querySelector('.draft-subitem-key');
+      if (!keyEl) return;
+      const letter = KOREAN_LETTERS[Math.min(KOREAN_LETTERS.length - 1, idx++)];
+      const txt = keyEl.textContent || '';
+      if (/^\s*[가나다라마바사아자차카타파하]\./.test(txt)) {
+        keyEl.textContent = txt.replace(/^(\s*)[가나다라마바사아자차카타파하]\./, `$1${letter}.`);
+      } else if (!txt.trim()) {
+        keyEl.textContent = `${letter}.`;
+      }
+    });
+  }
+
+  function renumberTopLevelParas(bodyEl) {
+    if (!bodyEl) return;
+    let num = 1;
+    Array.from(bodyEl.children).forEach((child) => {
+      if (!child.classList.contains('draft-para')) return;
+      const firstText = findFirstTextNode(child);
+      if (!firstText || !firstText.nodeValue) return;
+      const m = firstText.nodeValue.match(/^(\s*)(\d+)\.(\s*)/);
+      if (!m) return;
+      const updated = `${m[1]}${num++}.${m[3]}` + firstText.nodeValue.slice(m[0].length);
+      if (firstText.nodeValue !== updated) {
+        firstText.nodeValue = updated;
+      }
+    });
+  }
+
+  function getNextTopParaNumber(bodyEl) {
+    if (!bodyEl) return 1;
+    let count = 0;
+    Array.from(bodyEl.children).forEach((child) => {
+      if (!child.classList.contains('draft-para')) return;
+      if (/^\s*\d+\.\s*/.test(child.textContent || '')) count += 1;
+    });
+    return count + 1;
+  }
+
+  function placeCaret(node, offset) {
+    if (!node) return;
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    try {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const clamped = Math.max(0, Math.min(offset, node.nodeValue.length));
+        range.setStart(node, clamped);
+      } else {
+        const clamped = Math.max(0, Math.min(offset, node.childNodes.length));
+        range.setStart(node, clamped);
+      }
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (_) {}
+  }
+
+  function setCaretAtEnd(el) {
+    if (!el) return;
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    try {
+      range.selectNodeContents(el);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (_) {}
+  }
+
+  function commitManualBodyEdit() {
+    const bodyEl = document.getElementById('draftDocBody');
+    if (!bodyEl) return;
+    manualOverrides.bodyHtml = bodyEl.innerHTML;
+    syncSyncBadge();
+    requestAnimationFrame(fitDraftSheetScale);
+    schedulePersist();
+  }
+
+  function handleDraftBodyKeydown(e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== 'Enter' && e.key !== 'Backspace') return;
+
+    const bodyEl = document.getElementById('draftDocBody');
+    const sel = window.getSelection();
+    if (!bodyEl || !sel || !sel.rangeCount) return;
+
+    const selRange = sel.getRangeAt(0);
+    const startNode = selRange.startContainer;
+    if (!bodyEl.contains(startNode)) return;
+    const startEl = startNode.nodeType === Node.ELEMENT_NODE ? startNode : startNode.parentElement;
+    if (!startEl) return;
+
+    // Branch A: Inside .draft-subitem (within .draft-sublist)
+    const subitem = startEl.closest('.draft-subitem');
+    if (subitem && bodyEl.contains(subitem)) {
+      const sublist = subitem.closest('.draft-sublist');
+      const keyEl = subitem.querySelector('.draft-subitem-key');
+      const valEl = subitem.querySelector('.draft-subitem-val');
+      const keyText = (keyEl?.textContent || '').trim();
+      const valText = (valEl?.textContent || '').replace(/\u200B/g, '').trim();
+      const isEmptySubitem = valText === '' && /^[가나다라마바사아자차카타파하]\.\s*$/.test(keyText);
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (isEmptySubitem) {
+          // Exit list into next numbered top-level paragraph
+          subitem.remove();
+          renumberSublist(sublist);
+          const nextNum = getNextTopParaNumber(bodyEl);
+          const newP = document.createElement('p');
+          newP.className = 'draft-para';
+          newP.appendChild(document.createTextNode(`${nextNum}.\u00A0`));
+          if (sublist && sublist.parentNode === bodyEl) {
+            bodyEl.insertBefore(newP, sublist.nextSibling);
+          } else {
+            bodyEl.appendChild(newP);
+          }
+          renumberTopLevelParas(bodyEl);
+          const targetTxt = findFirstTextNode(newP);
+          if (targetTxt) placeCaret(targetTxt, targetTxt.nodeValue.length);
+          else placeCaret(newP, 0);
+          commitManualBodyEdit();
+          return;
+        }
+
+        // Insert new .draft-subitem immediately after current
+        let tailFrag = null;
+        if (valEl && valEl.contains(selRange.startContainer)) {
+          if (!selRange.collapsed) selRange.deleteContents();
+          const tailRange = document.createRange();
+          tailRange.setStart(selRange.startContainer, selRange.startOffset);
+          tailRange.setEnd(valEl, valEl.childNodes.length);
+          tailFrag = tailRange.extractContents();
+        }
+        const newSub = document.createElement('div');
+        newSub.className = 'draft-subitem';
+        const newKey = document.createElement('div');
+        newKey.className = 'draft-subitem-key';
+        newKey.textContent = '가.';
+        const newVal = document.createElement('div');
+        newVal.className = 'draft-subitem-val';
+        if (tailFrag && tailFrag.childNodes.length > 0) {
+          newVal.appendChild(tailFrag);
+        }
+        if (!newVal.firstChild) {
+          newVal.appendChild(document.createTextNode(''));
+        }
+        newSub.appendChild(newKey);
+        newSub.appendChild(newVal);
+
+        if (sublist) {
+          sublist.insertBefore(newSub, subitem.nextSibling);
+          renumberSublist(sublist);
+        } else {
+          subitem.parentNode.insertBefore(newSub, subitem.nextSibling);
+        }
+        const caretTarget = findFirstTextNode(newVal) || newVal;
+        placeCaret(caretTarget, 0);
+        commitManualBodyEdit();
+        return;
+      }
+
+      if (e.key === 'Backspace' && selRange.collapsed && isEmptySubitem && valEl && valEl.contains(selRange.startContainer) && selRange.startOffset === 0) {
+        e.preventDefault();
+        const prev = subitem.previousElementSibling;
+        const fallbackPrev = sublist ? sublist.previousElementSibling : null;
+        subitem.remove();
+        renumberSublist(sublist);
+        if (prev && prev.classList.contains('draft-subitem')) {
+          setCaretAtEnd(prev.querySelector('.draft-subitem-val') || prev);
+        } else if (fallbackPrev) {
+          setCaretAtEnd(fallbackPrev);
+        } else {
+          placeCaret(bodyEl, 0);
+        }
+        commitManualBodyEdit();
+        return;
+      }
+      return;
+    }
+
+    // Branch B: Direct block child of #draftDocBody (.draft-para / p / div)
+    let block = startEl;
+    while (block && block.parentNode !== bodyEl) {
+      block = block.parentElement;
+    }
+    if (!block || block === bodyEl) return;
+    if (block.classList.contains('draft-below-heading') || block.classList.contains('draft-sublist')) return;
+
+    const marker = parseLineMarker(block.textContent || '');
+    if (!marker) return;
+
+    if (e.key === 'Enter') {
+      if (marker.rest.trim() === '') {
+        e.preventDefault();
+        block.innerHTML = '<br>';
+        renumberTopLevelParas(bodyEl);
+        placeCaret(block, 0);
+        commitManualBodyEdit();
+        return;
+      }
+
+      e.preventDefault();
+      if (!selRange.collapsed) selRange.deleteContents();
+      const tailRange = document.createRange();
+      tailRange.setStart(selRange.startContainer, selRange.startOffset);
+      tailRange.setEnd(block, block.childNodes.length);
+      const tailFrag = tailRange.extractContents();
+      if (!block.textContent && !block.querySelector('br')) {
+        block.innerHTML = '<br>';
+      }
+
+      const hasTail = !!(tailFrag && tailFrag.childNodes.length > 0 && tailFrag.textContent.length > 0);
+      const safePrefix = hasTail ? marker.nextPrefix : marker.nextPrefix.replace(/ $/, '\u00A0');
+      const newP = document.createElement('p');
+      newP.className = 'draft-para';
+      newP.appendChild(document.createTextNode(safePrefix));
+      if (tailFrag && tailFrag.childNodes.length > 0) {
+        newP.appendChild(tailFrag);
+      }
+      bodyEl.insertBefore(newP, block.nextSibling);
+
+      if (marker.type === 'numDot') {
+        renumberTopLevelParas(bodyEl);
+      }
+      const firstTxt = findFirstTextNode(newP);
+      if (firstTxt) {
+        const afterMarker = parseLineMarker(firstTxt.nodeValue || '');
+        placeCaret(firstTxt, afterMarker ? afterMarker.prefix.length : marker.nextPrefix.length);
+      } else {
+        setCaretAtEnd(newP);
+      }
+      commitManualBodyEdit();
+      return;
+    }
+
+    if (e.key === 'Backspace' && selRange.collapsed && marker.rest.trim() === '') {
+      const preRange = document.createRange();
+      preRange.setStart(block, 0);
+      preRange.setEnd(selRange.startContainer, selRange.startOffset);
+      if (preRange.toString().length <= marker.prefix.length) {
+        e.preventDefault();
+        const prev = block.previousElementSibling;
+        block.remove();
+        renumberTopLevelParas(bodyEl);
+        if (prev) setCaretAtEnd(prev);
+        else placeCaret(bodyEl, 0);
+        commitManualBodyEdit();
+      }
+    }
+  }
+
+  function handleTextareaAutoNumberKeydown(e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    const el = e.currentTarget;
+    if (!el || el.tagName !== 'TEXTAREA') return;
+
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? start;
+    const val = el.value;
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const lineBeforeCaret = val.slice(lineStart, start);
+    const marker = parseLineMarker(lineBeforeCaret);
+    if (!marker) return;
+
+    const nextNl = val.indexOf('\n', end);
+    const lineEnd = nextNl === -1 ? val.length : nextNl;
+    const restAfterCaret = val.slice(end, lineEnd);
+
+    if (marker.rest.trim() === '' && restAfterCaret.trim() === '') {
+      e.preventDefault();
+      el.value = val.slice(0, lineStart) + val.slice(lineEnd);
+      el.setSelectionRange(lineStart, lineStart);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+
+    e.preventDefault();
+    const insertion = `\n${marker.nextPrefix}`;
+    el.value = val.slice(0, start) + insertion + val.slice(end);
+    const nextPos = start + insertion.length;
+    el.setSelectionRange(nextPos, nextPos);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   /* ==================== EVENT WIRING ==================== */
   function bindEvents() {
     const view = document.getElementById('view-draft');
     if (!view) return;
 
+    const autoNumFields = new Set(['purpose', 'goals', 'content', 'expectedEffect']);
     view.querySelectorAll('[data-field]').forEach((el) => {
       el.addEventListener('focus', () => {
         lastFocusedPlanField = el.dataset.field;
       });
+      if (el.tagName === 'TEXTAREA' && autoNumFields.has(el.dataset.field)) {
+        el.addEventListener('keydown', handleTextareaAutoNumberKeydown);
+      }
       el.addEventListener('input', () => {
         const f = el.dataset.field;
         planState[f] = el.value;
@@ -1387,6 +1742,14 @@
 
     const titleEl = document.getElementById('draftDocTitle');
     if (titleEl) {
+      titleEl.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const bodyEl = document.getElementById('draftDocBody');
+          if (bodyEl) bodyEl.focus();
+        }
+      });
       titleEl.addEventListener('input', () => {
         manualOverrides.title = titleEl.textContent;
         syncSyncBadge();
@@ -1396,11 +1759,9 @@
 
     const bodyEl = document.getElementById('draftDocBody');
     if (bodyEl) {
+      bodyEl.addEventListener('keydown', handleDraftBodyKeydown);
       bodyEl.addEventListener('input', () => {
-        manualOverrides.bodyHtml = bodyEl.innerHTML;
-        syncSyncBadge();
-        requestAnimationFrame(fitDraftSheetScale);
-        schedulePersist();
+        commitManualBodyEdit();
       });
     }
 
@@ -1759,6 +2120,14 @@
       `<style>` +
       `@page { size: 210mm 297mm; margin: 18mm 18mm 16mm 18mm; }` +
       `body { font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; color: #000; font-size: 10.5pt; }` +
+      `.draft-para { margin: 0 0 6pt 0; padding-left: 14pt; text-indent: -14pt; line-height: 1.8; }` +
+      `.draft-below-heading { text-align: center; margin: 20pt 0 18pt 0; letter-spacing: 6pt; font-size: 10.5pt; }` +
+      `.draft-sublist { margin: 0 0 20pt 8pt; }` +
+      `.draft-subitem { margin: 0 0 4pt 0; line-height: 1.75; font-size: 10.5pt; }` +
+      `.draft-subitem-key { display: inline; font-weight: normal; margin-right: 4pt; }` +
+      `.draft-subitem-val { display: inline; }` +
+      `.draft-subitem-detail-line { display: block; margin-left: 14pt; }` +
+      `.draft-attachment-line { margin: 14pt 0 0 0; font-size: 10.5pt; }` +
       `</style></head><body>${bodyHtml}</body></html>`;
 
     const suffixMap = { plan: '계획서', draft: '내부기안', both: '계획서_내부기안' };

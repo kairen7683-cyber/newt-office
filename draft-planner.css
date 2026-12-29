@@ -629,7 +629,8 @@ body.theme-draft #formulaEngineBadge {
 }
 
 .draft-subitem-val {
-  min-width: 0;
+  min-width: 24px;
+  min-height: 1.8em;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
