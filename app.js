@@ -53,10 +53,19 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Initialize 3 Engines Instantly
+  // Initialize 3 Engines Instantly + Draft Auto-Generator
   initExcelEngine();
   initWordEngine();
   initPptEngine();
+  if (window.NewtDraftPlanner && typeof window.NewtDraftPlanner.init === 'function') {
+    window.NewtDraftPlanner.init();
+  }
+
+  // Open draft mode automatically via ?mode=draft or shared #doc=... link
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('mode') === 'draft' || (window.location.hash || '').startsWith('#doc=')) {
+    switchOfficeMode('draft');
+  }
 
   // Global keyboard handler
   window.addEventListener('keydown', handleGlobalKeyDown);
@@ -106,7 +115,9 @@ function closeFileBackstage() {
 }
 
 function handleUndo() {
-  if (currentMode === 'word') {
+  if (currentMode === 'excel' && window.ExcelUndoManager) {
+    window.ExcelUndoManager.undo();
+  } else if (currentMode === 'word') {
     execWordCmd('undo');
   } else {
     document.execCommand('undo');
@@ -114,7 +125,9 @@ function handleUndo() {
 }
 
 function handleRedo() {
-  if (currentMode === 'word') {
+  if (currentMode === 'excel' && window.ExcelUndoManager) {
+    window.ExcelUndoManager.redo();
+  } else if (currentMode === 'word') {
     execWordCmd('redo');
   } else {
     document.execCommand('redo');
@@ -125,8 +138,9 @@ function handleRedo() {
 function switchOfficeMode(mode) {
   currentMode = mode;
 
-  // 1. Body Theme Class (MS Excel Green / MS Word Blue / MS PPT Orange)
-  document.body.className = `theme-${mode}`;
+  // 1. Body Theme Class (MS Excel Green / MS Word Blue / MS PPT Orange / Draft Navy)
+  document.body.classList.remove('theme-excel', 'theme-word', 'theme-ppt', 'theme-draft');
+  document.body.classList.add(`theme-${mode}`);
 
   // 2. Titlebar App Brand & Chip Active State
   const brandEl = document.getElementById('msAppBrandName');
@@ -153,28 +167,44 @@ function switchOfficeMode(mode) {
   if (mode === 'excel') {
     brandEl.textContent = 'Excel';
     extEl.textContent = '.xlsx';
-    dlLabel.textContent = '⬇ .xlsx 저장';
+    dlLabel.textContent = '.xlsx 저장';
     layoutTabLabel.textContent = '페이지 레이아웃';
     specialTabLabel.textContent = '수식 및 데이터';
     renderExcelWorkspace();
   } else if (mode === 'word') {
     brandEl.textContent = 'Word';
     extEl.textContent = '.doc';
-    dlLabel.textContent = '⬇ .doc 저장';
+    dlLabel.textContent = '.doc 저장';
     layoutTabLabel.textContent = '레이아웃';
     specialTabLabel.textContent = '검토 및 인쇄';
     updateWordCounters();
   } else if (mode === 'ppt') {
     brandEl.textContent = 'PowerPoint';
     extEl.textContent = '.pptx';
-    dlLabel.textContent = '⬇ .pptx 저장';
+    dlLabel.textContent = '.pptx 저장';
     layoutTabLabel.textContent = '디자인 테마';
     specialTabLabel.textContent = '슬라이드 쇼';
     renderPptWorkspace();
+  } else if (mode === 'draft') {
+    brandEl.textContent = '기안';
+    extEl.textContent = '.doc';
+    dlLabel.textContent = '.doc 저장';
+    layoutTabLabel.textContent = '양식 설정';
+    specialTabLabel.textContent = '출력 및 공유';
+    const readyEl = document.getElementById('statusReadyText');
+    const ctxEl = document.getElementById('statusContextInfo');
+    const metEl = document.getElementById('statusMetricsText');
+    if (readyEl) readyEl.textContent = '자동작성 준비';
+    if (ctxEl) ctxEl.textContent = '보물섬 그룹홈 · 프로그램 계획서 ↔ 내부기안';
+    if (metEl) metEl.textContent = '실시간 동기화';
+    if (window.NewtDraftPlanner && typeof window.NewtDraftPlanner.onEnterMode === 'function') {
+      window.NewtDraftPlanner.onEnterMode();
+    }
   }
 
   // Ensure current ribbon tab panel is shown
   switchRibbonTab(activeRibbonTab);
+  window.dispatchEvent(new CustomEvent('newoffice:modechange', { detail: { mode } }));
 }
 
 function switchRibbonTab(tabName) {
@@ -206,9 +236,11 @@ function switchRibbonTab(tabName) {
 
 /* ==================== WORKSPACE ZOOM SLIDER ==================== */
 function setWorkspaceZoom(val) {
-  workspaceZoom = Math.max(60, Math.min(150, Number(val) || 100));
-  document.getElementById('workspaceZoomSlider').value = workspaceZoom;
-  document.getElementById('workspaceZoomLabel').textContent = `${workspaceZoom}%`;
+  workspaceZoom = Math.max(40, Math.min(200, Math.round(Number(val) || 100)));
+  const slider = document.getElementById('workspaceZoomSlider');
+  const label = document.getElementById('workspaceZoomLabel');
+  if (slider) slider.value = workspaceZoom;
+  if (label) label.textContent = `${workspaceZoom}%`;
 
   const scale = workspaceZoom / 100;
   const excelTable = document.getElementById('excelGridTable');
@@ -224,6 +256,10 @@ function setWorkspaceZoom(val) {
   if (pptStage) {
     pptStage.style.transform = `scale(${scale})`;
   }
+  if (currentMode === 'draft' && window.NewtDraftPlanner && typeof window.NewtDraftPlanner.setExternalZoom === 'function') {
+    window.NewtDraftPlanner.setExternalZoom(workspaceZoom);
+  }
+  window.dispatchEvent(new CustomEvent('newoffice:zoomchange', { detail: { zoom: workspaceZoom } }));
 }
 
 function adjustWorkspaceZoom(delta) {
@@ -234,20 +270,43 @@ function downloadCurrentDocument() {
   if (currentMode === 'excel') exportExcelXLSX();
   else if (currentMode === 'word') exportWordDoc();
   else if (currentMode === 'ppt') exportPptxFile();
+  else if (currentMode === 'draft' && window.NewtDraftPlanner) window.NewtDraftPlanner.exportDoc('both');
 }
 
 function createNewDocument() {
+  const unlinkCloud = () => {
+    if (window.OfficeHubAPI) {
+      window.OfficeHubAPI.setDocId('');
+      window.OfficeHubAPI.setCloudBtnState('', '클라우드');
+    }
+    if (window.OfficeAIChat && typeof window.OfficeAIChat.clearPreview === 'function') {
+      window.OfficeAIChat.clearPreview();
+    }
+  };
+  const setDocTitle = (name) => {
+    const titleEl = document.getElementById('docTitleInput');
+    if (titleEl) titleEl.value = name;
+    try { localStorage.setItem(STORAGE_KEYS.TITLE, name); } catch (_) {}
+  };
+
   if (currentMode === 'excel') {
     if (!confirm('현재 시트를 비우고 새 빈 엑셀 통합 문서를 만드시겠습니까?')) return;
+    if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+    unlinkCloud();
     excelSheets = [createBlankExcelSheet('Sheet1', 40, 15)];
     activeSheetIdx = 0;
     selectedRow = 0;
     selectedCol = 0;
+    setDocTitle('새_통합문서');
+    setWorkspaceZoom(100);
+    invalidateHyperFormulaCache();
     saveExcelState();
     renderExcelWorkspace();
     showToast('새 Excel 통합 문서가 생성되었습니다.');
   } else if (currentMode === 'word') {
     if (!confirm('현재 워드 문서를 비우고 새 문서를 작성하시겠습니까?')) return;
+    unlinkCloud();
+    setDocTitle('새_문서');
     document.getElementById('wordPageEditor').innerHTML =
       '<h1>새 문서 제목</h1><p>여기에 본문 내용을 입력하세요...</p>';
     saveWordState();
@@ -255,12 +314,16 @@ function createNewDocument() {
     showToast('새 Word 문서가 생성되었습니다.');
   } else if (currentMode === 'ppt') {
     if (!confirm('현재 슬라이드를 초기화하고 새 프레젠테이션을 만드시겠습니까?')) return;
+    unlinkCloud();
+    setDocTitle('새_프레젠테이션');
     pptDeck = [createDefaultTitleSlide()];
     currentSlideIndex = 0;
     selectedElementId = null;
     savePptState();
     renderPptWorkspace();
     showToast('새 PowerPoint 프레젠테이션이 생성되었습니다.');
+  } else if (currentMode === 'draft' && window.NewtDraftPlanner) {
+    window.NewtDraftPlanner.createBlankDraft(true);
   }
 }
 
@@ -362,17 +425,26 @@ function getActiveSheet() {
 }
 
 function saveExcelState() {
-  localStorage.setItem(STORAGE_KEYS.EXCEL_DATA, JSON.stringify(excelSheets));
+  try {
+    localStorage.setItem(STORAGE_KEYS.EXCEL_DATA, JSON.stringify(excelSheets));
+  } catch (err) {
+    console.warn('[NewtOffice] localStorage quota exceeded, keeping state in memory:', err);
+  }
   markAutoSaved();
+  window.dispatchEvent(new CustomEvent('newoffice:dirty', { detail: { mode: 'excel' } }));
 }
 
-function setCellRawValue(r, c, rawVal, fullRender = true) {
+function setCellRawValue(r, c, rawVal, fullRender = true, skipUndo = false) {
+  if (!skipUndo && window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) {
+    window.ExcelUndoManager.pushSnapshot();
+  }
   const sheet = getActiveSheet();
   const key = `${r},${c}`;
   if (!sheet.cells[key]) {
     sheet.cells[key] = { raw: '', comma: true };
   }
   sheet.cells[key].raw = String(rawVal ?? '');
+  delete sheet.cells[key].cachedVal;
   invalidateHyperFormulaCache();
   saveExcelState();
   if (fullRender) {
@@ -406,7 +478,7 @@ function onHyperFormulaLoaded() {
   if (badge) {
     badge.textContent = '⚡ 400+ 오리지널 엑셀 함수 엔진(HyperFormula) 활성';
   }
-  if (currentMode === 'excel') {
+  if (currentMode === 'excel' && getActiveSheet()) {
     renderExcelGrid();
     updateExcelFormulaBarAndStats();
   }
@@ -843,6 +915,16 @@ function evalSingleFormulaNode(sheet, exprStr, visited) {
   return null;
 }
 
+function fallbackToCachedIfErr(cell, res) {
+  if (cell && cell.cachedVal !== undefined && cell.cachedVal !== '') {
+    if (res === '' || res === null || res === undefined) return cell.cachedVal;
+    if (typeof res === 'string' && /^#(NAME|VALUE|REF|NUM|N\/A|ERROR|DIV\/0)/i.test(res.trim())) {
+      return cell.cachedVal;
+    }
+  }
+  return res;
+}
+
 function evaluateCellValue(sheet, r, c, visited = new Set()) {
   const key = `${r},${c}`;
   if (visited.has(key)) return '#REF!';
@@ -865,13 +947,15 @@ function evaluateCellValue(sheet, r, c, visited = new Set()) {
 
   const exprBody = rawStr.slice(1).trim();
 
-  // 1. Try Native Built-in Rich Evaluator First (Handles XLOOKUP, VLOOKUP, SUMIF, COUNTIF, IF, etc. immediately at 0ms)
+  // 1. Try Native Built-in Rich Evaluator First
   try {
     const directRes = evalSingleFormulaNode(sheet, exprBody, visited);
     if (directRes !== null && directRes !== undefined) {
       if (typeof directRes === 'number' && isFinite(directRes)) {
         return Math.round(directRes * 100) / 100;
       }
+      const checked = fallbackToCachedIfErr(cell, directRes);
+      if (checked !== directRes) return checked;
       return directRes;
     }
   } catch (e) {}
@@ -886,12 +970,12 @@ function evaluateCellValue(sheet, r, c, visited = new Set()) {
           const hfVal = hf.getCellValue({ sheet: sheetId, col: c, row: r });
           if (hfVal !== null && hfVal !== undefined) {
             if (typeof hfVal === 'object' && hfVal.value) {
-              return hfVal.value; // Error code like #VALUE!, #NAME?
+              return fallbackToCachedIfErr(cell, hfVal.value);
             }
             if (typeof hfVal === 'number' && isFinite(hfVal)) {
               return Math.round(hfVal * 100) / 100;
             }
-            return hfVal;
+            return fallbackToCachedIfErr(cell, hfVal);
           }
         }
       } catch (e) {}
@@ -915,15 +999,15 @@ function evaluateCellValue(sheet, r, c, visited = new Set()) {
     });
 
     if (!/^[0-9+\-*/().\s]+$/.test(expr)) {
-      return '#VALUE!';
+      return fallbackToCachedIfErr(cell, '#VALUE!');
     }
     const result = Function(`"use strict"; return (${expr});`)();
     if (typeof result === 'number' && isFinite(result)) {
       return Math.round(result * 100) / 100;
     }
-    return result;
+    return fallbackToCachedIfErr(cell, result);
   } catch (err) {
-    return '#ERROR';
+    return fallbackToCachedIfErr(cell, '#ERROR');
   }
 }
 
@@ -1141,11 +1225,12 @@ function insertAutocompletedFunction(fnName, sampleSyntax) {
   setTimeout(() => formulaInput.focus(), 20);
 }
 
-function formatDisplayValue(sheet, r, c) {
-  const cell = getCellObj(sheet, r, c);
-  const val = evaluateCellValue(sheet, r, c);
+function formatCellNumberOrText(cell, val) {
   if (val === '' || val === null || val === undefined) return '';
   if (typeof val === 'number') {
+    if (cell && (cell.numFmtCode || (typeof cell.numFmtId === 'number' && cell.numFmtId > 0)) && window.XlsxStyleEngine) {
+      return window.XlsxStyleEngine.formatValueWithNumFmt(val, cell.numFmtCode, cell.numFmtId);
+    }
     if (cell && cell.numFmt === 'currency') {
       return '₩ ' + val.toLocaleString('ko-KR');
     }
@@ -1156,6 +1241,12 @@ function formatDisplayValue(sheet, r, c) {
     return val.toLocaleString('ko-KR');
   }
   return String(val);
+}
+
+function formatDisplayValue(sheet, r, c) {
+  const cell = getCellObj(sheet, r, c);
+  const val = evaluateCellValue(sheet, r, c);
+  return formatCellNumberOrText(cell, val);
 }
 
 function renderExcelWorkspace() {
@@ -1182,7 +1273,9 @@ function renderExcelSheetTabs() {
     btn.ondblclick = () => {
       const newName = prompt('시트 이름 변경:', sh.name);
       if (newName && newName.trim()) {
+        if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
         sh.name = newName.trim();
+        invalidateHyperFormulaCache();
         saveExcelState();
         renderExcelSheetTabs();
       }
@@ -1199,14 +1292,32 @@ function cycleExcelSheet(delta) {
 }
 
 function addNewExcelSheet() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const newName = `Sheet${excelSheets.length + 1}`;
   excelSheets.push(createBlankExcelSheet(newName, 40, 15));
   activeSheetIdx = excelSheets.length - 1;
   selectedRow = 0;
   selectedCol = 0;
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelWorkspace();
   showToast(`'${newName}' 시트가 추가되었습니다.`);
+}
+
+function estimateTextVisualWidth(str) {
+  let w = 0;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if ((code >= 0x3131 && code <= 0xd79d) || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0xff00 && code <= 0xffef)) {
+      w += 1.65;
+    } else if (code >= 65 && code <= 90) {
+      w += 1.1;
+    } else {
+      w += 0.92;
+    }
+  }
+  return w;
 }
 
 function renderExcelGrid() {
@@ -1216,22 +1327,100 @@ function renderExcelGrid() {
 
   table.classList.toggle('hide-gridlines', !showExcelGridlines);
 
+  // Per-render memoization avoids double-evaluating cells across width calculation and body rendering
+  const evalCache = new Map();
+  const dispCache = new Map();
+  const getEval = (r, c) => {
+    const k = `${r},${c}`;
+    if (evalCache.has(k)) return evalCache.get(k);
+    const v = evaluateCellValue(sheet, r, c);
+    evalCache.set(k, v);
+    return v;
+  };
+  const getDisp = (r, c) => {
+    const k = `${r},${c}`;
+    if (dispCache.has(k)) return dispCache.get(k);
+    const cell = getCellObj(sheet, r, c);
+    const val = getEval(r, c);
+    const disp = formatCellNumberOrText(cell, val);
+    dispCache.set(k, disp);
+    return disp;
+  };
+
+  // Build merged cell maps (colspan / rowspan)
+  const mergeMasterMap = new Map();
+  const mergeCoveredSet = new Set();
+  (sheet.merges || []).forEach((m) => {
+    if (!m || m.r1 < 0 || m.c1 < 0) return;
+    if (m.r2 === m.r1 && m.c2 === m.c1) return;
+    const cs = m.c2 - m.c1 + 1;
+    const rs = m.r2 - m.r1 + 1;
+    mergeMasterMap.set(`${m.r1},${m.c1}`, { colspan: cs, rowspan: rs });
+    for (let mr = m.r1; mr <= m.r2; mr++) {
+      for (let mc = m.c1; mc <= m.c2; mc++) {
+        if (mr === m.r1 && mc === m.c1) continue;
+        mergeCoveredSet.add(`${mr},${mc}`);
+      }
+    }
+  });
+
+  // Honor explicit Excel column widths when present, else auto-fit from first 80 rows (skipping merged wide banners)
+  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const minW = isMobile ? 82 : 96;
+  const maxW = isMobile ? 260 : 420;
+  const emptyW = isMobile ? 86 : 110;
+  const scanRows = Math.min(sheet.rows, 80);
+  const colWidths = new Array(sheet.cols).fill(emptyW);
+  const populatedKeys = Object.keys(sheet.cells || {});
+  const colMaxVisual = new Array(sheet.cols).fill(0);
+  populatedKeys.forEach((k) => {
+    const mergeInfo = mergeMasterMap.get(k);
+    if (mergeInfo && mergeInfo.colspan > 1) return;
+    const parts = k.split(',');
+    const r = parseInt(parts[0], 10);
+    const c = parseInt(parts[1], 10);
+    if (r < 0 || r >= scanRows || c < 0 || c >= sheet.cols) return;
+    const disp = getDisp(r, c);
+    if (!disp) return;
+    const vw = estimateTextVisualWidth(disp);
+    if (vw > colMaxVisual[c]) colMaxVisual[c] = vw;
+  });
+  const explicitWidths = sheet.colWidths || {};
+  for (let c = 0; c < sheet.cols; c++) {
+    if (explicitWidths[c]) {
+      colWidths[c] = Math.max(48, Math.min(maxW, Number(explicitWidths[c])));
+    } else if (colMaxVisual[c] > 0) {
+      const pad = isMobile ? 26 : 28;
+      colWidths[c] = Math.max(minW, Math.min(isMobile ? 210 : 260, Math.round(colMaxVisual[c] * 8.4 + pad)));
+    }
+  }
+
   let html = '<thead><tr><th class="corner-header"></th>';
   for (let c = 0; c < sheet.cols; c++) {
     const activeCls = c === selectedCol ? 'active-header' : '';
-    html += `<th class="${activeCls}" data-col="${c}">${colIdxToName(c)}</th>`;
+    const w = colWidths[c];
+    html += `<th class="${activeCls}" data-col="${c}" style="width:${w}px;min-width:${w}px">${colIdxToName(c)}</th>`;
   }
   html += '</tr></thead><tbody>';
 
+  const rowHeights = sheet.rowHeights || {};
   for (let r = 0; r < sheet.rows; r++) {
     const rowActiveCls = r === selectedRow ? 'active-header' : '';
-    html += `<tr><th class="row-header ${rowActiveCls}" data-row="${r}">${r + 1}</th>`;
+    const rhStyle = rowHeights[r] ? ` style="height:${rowHeights[r]}px"` : '';
+    html += `<tr${rhStyle}><th class="row-header ${rowActiveCls}" data-row="${r}">${r + 1}</th>`;
 
     for (let c = 0; c < sheet.cols; c++) {
+      const key = `${r},${c}`;
+      if (mergeCoveredSet.has(key)) continue;
+
       const cell = getCellObj(sheet, r, c);
-      const disp = formatDisplayValue(sheet, r, c);
+      const disp = getDisp(r, c);
       const isSelected = r === selectedRow && c === selectedCol;
-      const isNum = typeof evaluateCellValue(sheet, r, c) === 'number';
+      const isNum = typeof getEval(r, c) === 'number';
+      const mergeInfo = mergeMasterMap.get(key);
+      const mergeAttrs = mergeInfo
+        ? `${mergeInfo.colspan > 1 ? ` colspan="${mergeInfo.colspan}"` : ''}${mergeInfo.rowspan > 1 ? ` rowspan="${mergeInfo.rowspan}"` : ''}`
+        : '';
 
       let styleStr = '';
       if (cell) {
@@ -1239,15 +1428,30 @@ function renderExcelGrid() {
         if (cell.color) styleStr += `color:${cell.color};`;
         if (cell.bold) styleStr += `font-weight:700;`;
         if (cell.italic) styleStr += `font-style:italic;`;
-        if (cell.underline) styleStr += `text-decoration:underline;`;
-        if (cell.font) styleStr += `font-family:${cell.font};`;
+        const deco = [];
+        if (cell.underline) deco.push('underline');
+        if (cell.strike) deco.push('line-through');
+        if (deco.length) styleStr += `text-decoration:${deco.join(' ')};`;
+        if (cell.font) {
+          const safeFont = String(cell.font).replace(/['"\\;]/g, '');
+          if (safeFont) styleStr += `font-family:'${safeFont}', sans-serif;`;
+        }
         if (cell.fontSize) styleStr += `font-size:${cell.fontSize};`;
-        if (cell.border) styleStr += `border:1.5px solid #323130;`;
+        if (cell.borders) {
+          if (cell.borders.top) styleStr += `border-top:${cell.borders.top};`;
+          if (cell.borders.right) styleStr += `border-right:${cell.borders.right};`;
+          if (cell.borders.bottom) styleStr += `border-bottom:${cell.borders.bottom};`;
+          if (cell.borders.left) styleStr += `border-left:${cell.borders.left};`;
+        } else if (cell.border) {
+          styleStr += `border:1.5px solid #323130;`;
+        }
         if (cell.align) {
           styleStr += `text-align:${cell.align};`;
         } else if (isNum) {
           styleStr += `text-align:right;`;
         }
+        if (cell.vAlign) styleStr += `vertical-align:${cell.vAlign};`;
+        if (cell.wrapText) styleStr += `white-space:pre-wrap;word-break:break-word;line-height:1.35;`;
       } else if (isNum) {
         styleStr += `text-align:right;`;
       }
@@ -1255,7 +1459,7 @@ function renderExcelGrid() {
       const hasFormula = cell && String(cell.raw).startsWith('=');
       const titleAttr = hasFormula ? `title="수식: ${escapeHtml(cell.raw)}"` : '';
 
-      html += `<td class="excel-cell ${isSelected ? 'selected-cell' : ''}" data-r="${r}" data-c="${c}" style="${styleStr}" ${titleAttr}>${escapeHtml(disp)}</td>`;
+      html += `<td class="excel-cell ${isSelected ? 'selected-cell' : ''}" data-r="${r}" data-c="${c}"${mergeAttrs} style="${styleStr}" ${titleAttr}>${escapeHtml(disp)}</td>`;
     }
     html += '</tr>';
   }
@@ -1264,10 +1468,17 @@ function renderExcelGrid() {
   table.innerHTML = html;
 
   table.onclick = (e) => {
+    if (window.OfficePinchZoom && window.OfficePinchZoom.shouldIgnoreTap && window.OfficePinchZoom.shouldIgnoreTap()) {
+      return;
+    }
     const td = e.target.closest('td.excel-cell');
     if (!td) return;
     const r = parseInt(td.dataset.r, 10);
     const c = parseInt(td.dataset.c, 10);
+    if (window.OfficeQuickInput && window.OfficeQuickInput.isTapRefActive && window.OfficeQuickInput.isTapRefActive()) {
+      window.OfficeQuickInput.handleGridCellTap(r, c);
+      return;
+    }
     if (editingCellInput && (r !== selectedRow || c !== selectedCol)) {
       commitInlineCellEdit();
     }
@@ -1275,6 +1486,9 @@ function renderExcelGrid() {
   };
 
   table.ondblclick = (e) => {
+    if (window.OfficePinchZoom && window.OfficePinchZoom.shouldIgnoreTap && window.OfficePinchZoom.shouldIgnoreTap()) {
+      return;
+    }
     const td = e.target.closest('td.excel-cell');
     if (!td) return;
     const r = parseInt(td.dataset.r, 10);
@@ -1285,6 +1499,9 @@ function renderExcelGrid() {
 }
 
 function selectExcelCell(r, c) {
+  if (window.OfficeQuickInput && window.OfficeQuickInput.handleGridCellTap && window.OfficeQuickInput.handleGridCellTap(r, c)) {
+    return;
+  }
   const sheet = getActiveSheet();
   selectedRow = Math.max(0, Math.min(sheet.rows - 1, r));
   selectedCol = Math.max(0, Math.min(sheet.cols - 1, c));
@@ -1305,6 +1522,7 @@ function selectExcelCell(r, c) {
   if (rowTh) rowTh.classList.add('active-header');
 
   updateExcelFormulaBarAndStats();
+  window.dispatchEvent(new CustomEvent('newoffice:cellselect', { detail: { r: selectedRow, c: selectedCol } }));
 }
 
 function openInlineCellEditor(td, r, c, initialChar = null) {
@@ -1412,14 +1630,17 @@ function pasteExcelCell() {
     showToast('복사된 셀이 없습니다.');
     return;
   }
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
   sheet.cells[`${selectedRow},${selectedCol}`] = JSON.parse(JSON.stringify(excelClipboard));
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelGrid();
   updateExcelFormulaBarAndStats();
 }
 
 function formatSelectedExcelCells(prop, value) {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
   const key = `${selectedRow},${selectedCol}`;
   if (!sheet.cells[key]) sheet.cells[key] = { raw: '', comma: true };
@@ -1429,6 +1650,7 @@ function formatSelectedExcelCells(prop, value) {
   else if (prop === 'italic') cell.italic = !cell.italic;
   else if (prop === 'underline') cell.underline = !cell.underline;
   else if (prop === 'border') cell.border = !cell.border;
+  else if (prop === 'wrapText') cell.wrapText = !cell.wrapText;
   else if (prop === 'font') cell.font = value;
   else if (prop === 'fontSize') cell.fontSize = value;
   else if (prop === 'align') cell.align = value;
@@ -1444,6 +1666,7 @@ function formatSelectedExcelCells(prop, value) {
 }
 
 function applyExcelNumberPreset(preset) {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
   const key = `${selectedRow},${selectedCol}`;
   if (!sheet.cells[key]) sheet.cells[key] = { raw: '', comma: true };
@@ -1466,6 +1689,7 @@ function applyExcelNumberPreset(preset) {
 }
 
 function insertExcelRowAtCursor() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
   const newCells = {};
   Object.keys(sheet.cells).forEach((k) => {
@@ -1478,29 +1702,38 @@ function insertExcelRowAtCursor() {
   });
   sheet.cells = newCells;
   sheet.rows++;
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelGrid();
+  updateExcelFormulaBarAndStats();
   showToast(`${selectedRow + 1}행 위에 새 행이 삽입되었습니다.`);
 }
 
 function deleteExcelRowAtCursor() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
+  const deletedRow = selectedRow;
   const newCells = {};
   Object.keys(sheet.cells).forEach((k) => {
     const [r, c] = k.split(',').map(Number);
-    if (r < selectedRow) {
+    if (r < deletedRow) {
       newCells[k] = sheet.cells[k];
-    } else if (r > selectedRow) {
+    } else if (r > deletedRow) {
       newCells[`${r - 1},${c}`] = sheet.cells[k];
     }
   });
   sheet.cells = newCells;
+  sheet.rows = Math.max(10, sheet.rows - 1);
+  selectedRow = Math.max(0, Math.min(sheet.rows - 1, selectedRow));
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelGrid();
-  showToast(`${selectedRow + 1}행이 삭제되었습니다.`);
+  updateExcelFormulaBarAndStats();
+  showToast(`${deletedRow + 1}행이 삭제되었습니다.`);
 }
 
 function insertExcelColAtCursor() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
   const newCells = {};
   Object.keys(sheet.cells).forEach((k) => {
@@ -1513,12 +1746,15 @@ function insertExcelColAtCursor() {
   });
   sheet.cells = newCells;
   sheet.cols++;
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelGrid();
+  updateExcelFormulaBarAndStats();
   showToast(`${colIdxToName(selectedCol)}열 왼쪽에 새 열이 삽입되었습니다.`);
 }
 
 function sortExcelColumn(dir = 'asc') {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
   const sheet = getActiveSheet();
   // Collect data rows (skip row 0 header)
   let maxR = 0;
@@ -1567,8 +1803,10 @@ function sortExcelColumn(dir = 'asc') {
   });
 
   sheet.cells = newCells;
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelGrid();
+  updateExcelFormulaBarAndStats();
   showToast(`${colIdxToName(selectedCol)}열 기준으로 정렬되었습니다.`);
 }
 
@@ -1699,26 +1937,44 @@ function loadExcelSample(type, silent = false) {
 
 /* ---- Global Keyboard Navigation ---- */
 function handleGlobalKeyDown(e) {
-  const tag = document.activeElement?.tagName;
-  const isWordEditor = document.activeElement?.id === 'wordPageEditor';
+  const activeEl = document.activeElement;
+  const tag = activeEl?.tagName;
+  const isWordEditor = activeEl?.id === 'wordPageEditor';
+  const isFormField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (activeEl?.isContentEditable && !isWordEditor);
 
-  if (e.ctrlKey && e.key.toLowerCase() === 's') {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     downloadCurrentDocument();
     return;
   }
 
-  if (currentMode === 'excel' && !editingCellInput && tag !== 'INPUT' && tag !== 'TEXTAREA' && !isWordEditor) {
-    if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+  const hasOpenModal = document.querySelector('.backstage-modal:not(.hidden), .presentation-modal:not(.hidden), .office-overlay.open');
+  if (hasOpenModal) {
+    if (currentMode === 'ppt' && !document.getElementById('pptPresentationModal').classList.contains('hidden')) {
+      if (e.key === 'Escape') closeSlideShow();
+      else if (e.key === 'ArrowRight' || e.key === ' ') stepPresentation(1);
+      else if (e.key === 'ArrowLeft') stepPresentation(-1);
+    }
+    return;
+  }
+
+  if (currentMode === 'excel' && !editingCellInput && !isFormField && !isWordEditor) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      handleUndo();
+    } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+      e.preventDefault();
+      handleRedo();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
       e.preventDefault();
       copyExcelCell();
-    } else if (e.ctrlKey && e.key.toLowerCase() === 'x') {
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
       e.preventDefault();
       cutExcelCell();
-    } else if (e.ctrlKey && e.key.toLowerCase() === 'v') {
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
       e.preventDefault();
       pasteExcelCell();
-    } else if (e.ctrlKey && e.key.toLowerCase() === 'b') {
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
       e.preventDefault();
       formatSelectedExcelCells('bold');
     } else if (e.key === 'ArrowDown') {
@@ -1768,41 +2024,84 @@ async function importExcelFile(file) {
     return;
   }
   const buffer = await file.arrayBuffer();
-  const wb = XLSX.read(buffer, { type: 'array', cellFormula: true });
+  const isXlsx = /\.xlsx?m?$/i.test(file.name) && !/\.xls$/i.test(file.name);
+  let stylePkg = null;
+  if (isXlsx && typeof JSZip !== 'undefined' && window.XlsxStyleEngine) {
+    stylePkg = await window.XlsxStyleEngine.extractStylesFromXlsx(buffer);
+  }
+  const wb = XLSX.read(buffer, { type: 'array', cellFormula: true, cellNF: true });
 
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  let styledSheetsCount = 0;
   excelSheets = wb.SheetNames.map((name) => {
     const ws = wb.Sheets[name];
-    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
-    const rows = Math.max(40, aoa.length + 15);
-    const cols = Math.max(15, (aoa[0]?.length || 10) + 5);
-    const sheet = createBlankExcelSheet(name, rows, cols);
+    const styleMeta = stylePkg?.sheetMetaMap?.[name] || null;
+    if (styleMeta) styledSheetsCount++;
 
     const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+    let maxR = range.e.r;
+    let maxC = range.e.c;
+    if (styleMeta) {
+      if (styleMeta.maxRow > maxR) maxR = styleMeta.maxRow;
+      if (styleMeta.maxCol > maxC) maxC = styleMeta.maxCol;
+      (styleMeta.merges || []).forEach((m) => {
+        if (m.r2 > maxR) maxR = m.r2;
+        if (m.c2 > maxC) maxC = m.c2;
+      });
+    }
+    const rows = Math.max(40, maxR + 12);
+    const cols = Math.max(15, maxC + 4);
+    const sheet = createBlankExcelSheet(name, rows, cols);
+    sheet.merges = styleMeta?.merges || [];
+    sheet.colWidths = styleMeta?.colWidths || {};
+    sheet.rowHeights = styleMeta?.rowHeights || {};
+
+    // First populate styled empty/non-empty cell shells from OOXML
+    if (styleMeta && styleMeta.cellStyles) {
+      Object.keys(styleMeta.cellStyles).forEach((k) => {
+        sheet.cells[k] = Object.assign({ raw: '', comma: true }, styleMeta.cellStyles[k]);
+      });
+    }
+
+    // Then overlay values, formulas & cached formula results from SheetJS
     for (let R = range.s.r; R <= range.e.r; ++R) {
       for (let C = range.s.c; C <= range.e.c; ++C) {
         const addr = XLSX.utils.encode_cell({ r: R, c: C });
         const cell = ws[addr];
         if (!cell) continue;
         const rawVal = cell.f ? `=${cell.f}` : (cell.v !== undefined ? String(cell.v) : '');
+        const key = `${R},${C}`;
+        if (!sheet.cells[key]) {
+          sheet.cells[key] = styleMeta
+            ? { raw: '', comma: true }
+            : { raw: '', bold: R === 0, bg: R === 0 ? '#f3f2f1' : '', comma: true };
+        }
         if (rawVal !== '') {
-          sheet.cells[`${R},${C}`] = {
-            raw: rawVal,
-            bold: R === 0,
-            bg: R === 0 ? '#f3f2f1' : '',
-            comma: true
-          };
+          sheet.cells[key].raw = rawVal;
+          if (cell.f && cell.v !== undefined && cell.v !== null && cell.v !== '') {
+            sheet.cells[key].cachedVal = cell.v;
+          }
+        }
+        if (cell.z && cell.z !== 'General' && !sheet.cells[key].numFmtCode) {
+          sheet.cells[key].numFmtCode = String(cell.z);
         }
       }
     }
     return sheet;
   });
 
+  const cleanTitle = file.name.replace(/\.[^.]+$/, '');
+  const titleEl = document.getElementById('docTitleInput');
+  if (titleEl && cleanTitle) titleEl.value = cleanTitle;
+
   activeSheetIdx = 0;
   selectedRow = 0;
   selectedCol = 0;
+  invalidateHyperFormulaCache();
   saveExcelState();
   renderExcelWorkspace();
-  showToast(`'${file.name}' (${excelSheets.length}개 시트) 열기 완료!`);
+  const suffix = styledSheetsCount > 0 ? ' · 서식 포함' : '';
+  showToast(`'${file.name}' (${excelSheets.length}개 시트${suffix}) 열기 완료!`);
 }
 
 function buildWorkbookFromState() {
@@ -1852,13 +2151,36 @@ function buildWorkbookFromState() {
   return wb;
 }
 
-function exportExcelXLSX() {
+async function exportExcelXLSX() {
+  const fileName = `${getCleanDocTitle()}.xlsx`;
+  if (window.OfficeHubAPI && typeof window.OfficeHubAPI.getToken === 'function' && window.OfficeHubAPI.getToken()) {
+    try {
+      const res = await window.OfficeHubAPI.apiFetch('/api/office/export-xlsx', {
+        method: 'POST',
+        body: JSON.stringify({ title: getCleanDocTitle(), excel_sheets: excelSheets }),
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`'${fileName}' (서식 포함) 저장 완료!`);
+        return;
+      }
+    } catch (err) {
+      console.warn('[NewtOffice] styled export fallback to SheetJS:', err);
+    }
+  }
   if (typeof XLSX === 'undefined') {
     exportExcelCSV();
     return;
   }
   const wb = buildWorkbookFromState();
-  const fileName = `${getCleanDocTitle()}.xlsx`;
   XLSX.writeFile(wb, fileName);
   showToast(`'${fileName}' 저장 완료!`);
 }
@@ -1926,6 +2248,9 @@ async function handleGlobalFileOpen(event) {
     } else if (['pptx'].includes(ext)) {
       switchOfficeMode('ppt');
       await importPptxFile(file);
+    } else if (ext === 'json' && window.NewtDraftPlanner) {
+      const raw = await file.text();
+      window.NewtDraftPlanner.importJsonText(raw);
     }
   } catch (err) {
     console.error(err);
@@ -1956,6 +2281,7 @@ function saveWordState() {
   const editor = document.getElementById('wordPageEditor');
   localStorage.setItem(STORAGE_KEYS.WORD_HTML, editor.innerHTML);
   markAutoSaved();
+  window.dispatchEvent(new CustomEvent('newoffice:dirty', { detail: { mode: 'word' } }));
 }
 
 function updateWordCounters() {
@@ -2484,6 +2810,7 @@ function loadPptTemplateDeck(templateName, silent = false) {
 function savePptState() {
   localStorage.setItem(STORAGE_KEYS.PPT_DECK, JSON.stringify(pptDeck));
   markAutoSaved();
+  window.dispatchEvent(new CustomEvent('newoffice:dirty', { detail: { mode: 'ppt' } }));
 }
 
 function renderPptWorkspace() {

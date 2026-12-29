@@ -2,9 +2,18 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Microsoft 365 스타일 웹 오피스 — Excel (400+ 함수 지원) · Word · PowerPoint</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#217346" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>NewtOffice AI — 모바일 웹 Excel · Word · PowerPoint</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="style.css?v=20261229v12" />
+  <link rel="stylesheet" href="mobile.css?v=20261229v12" />
+  <link rel="stylesheet" href="draft-planner.css?v=20261229v12" />
 </head>
 <body class="theme-excel">
 
@@ -55,10 +64,32 @@
         <button class="app-switch-chip" data-mode="ppt" onclick="switchOfficeMode('ppt')">
           <span class="chip-icon ppt-bg">P</span> PowerPoint
         </button>
+        <button class="app-switch-chip" data-mode="draft" onclick="switchOfficeMode('draft')">
+          <span class="chip-icon draft-bg">기</span> 기안
+        </button>
       </div>
 
-      <button class="ms-download-cta" id="primaryDownloadBtn" onclick="downloadCurrentDocument()">
-        <span id="downloadBtnLabel">⬇ .xlsx 저장</span>
+      <button id="titlebarNewFileBtn" class="ms-title-action-btn" type="button" onclick="createNewDocument()" title="새 파일 만들기" aria-label="새 파일 만들기">
+        <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        <span class="btn-label">새 파일</span>
+      </button>
+      <button id="titlebarOpenFileBtn" class="ms-title-action-btn" type="button" onclick="triggerGlobalFileOpen()" title="기기에서 엑셀/문서 파일 열기" aria-label="파일 열기">
+        <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span class="btn-label">열기</span>
+      </button>
+      <button id="cloudSyncBtn" class="ms-cloud-btn" type="button" title="홈서버 클라우드 동기화" aria-label="클라우드 동기화">
+        <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+        <span class="btn-label">클라우드</span>
+        <span class="cloud-dot" aria-hidden="true"></span>
+      </button>
+      <button id="mobileRibbonToggleBtn" class="ms-mobile-only-btn" type="button" title="셀 서식 및 도구" aria-label="서식 및 도구">
+        <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span class="btn-label">서식</span>
+      </button>
+
+      <button class="ms-download-cta" id="primaryDownloadBtn" onclick="downloadCurrentDocument()" title="파일 저장/다운로드" aria-label="저장">
+        <svg class="ui-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span id="downloadBtnLabel" class="btn-label">.xlsx 저장</span>
       </button>
     </div>
   </header>
@@ -88,14 +119,28 @@
           <span>프레젠테이션 (.pptx)</span>
         </div>
       </button>
+      <button class="waffle-item" onclick="switchOfficeMode('draft'); closeWaffleMenu();">
+        <div class="waffle-icon draft-bg">기</div>
+        <div class="waffle-meta">
+          <strong>기안 (보물섬)</strong>
+          <span>프로그램 계획서 → 내부기안 자동작성</span>
+        </div>
+      </button>
     </div>
     <div class="waffle-footer">
-      <button class="waffle-file-btn" onclick="triggerGlobalFileOpen(); closeWaffleMenu();">📂 내 컴퓨터에서 파일 열기...</button>
+      <button class="waffle-file-btn" onclick="createNewDocument(); closeWaffleMenu();">
+        <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        <span>새 파일 만들기</span>
+      </button>
+      <button class="waffle-file-btn" onclick="triggerGlobalFileOpen(); closeWaffleMenu();">
+        <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span>기기에서 파일 열기 (.xlsx · .docx · .pptx)</span>
+      </button>
     </div>
   </div>
 
   <!-- Hidden File Inputs -->
-  <input type="file" id="globalFileInput" hidden accept=".xlsx,.xls,.csv,.docx,.doc,.html,.txt,.pptx,.json" />
+  <input type="file" id="globalFileInput" hidden accept=".xlsx,.xls,.csv,.docx,.doc,.html,.txt,.pptx,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" />
   <input type="file" id="pptImgInput" hidden accept="image/*" onchange="handlePptImageFile(event)" />
 
   <!-- ==================== 2. MS OFFICE RIBBON MENU BAR ==================== -->
@@ -744,6 +789,155 @@
           </div>
           <div class="r-group-title">PowerPoint 템플릿</div>
         </div>
+
+        <div class="r-group">
+          <div class="r-controls">
+            <button class="r-big-btn" onclick="switchOfficeMode('draft'); NewtDraftPlanner.loadSample(); switchRibbonTab('home');">
+              <span class="r-big-icon">📑</span>
+              <span>계획서·내부기안</span>
+            </button>
+          </div>
+          <div class="r-group-title">보물섬 그룹홈 기안</div>
+        </div>
+      </div>
+
+      <!-- ==================== [DRAFT RIBBON GROUP] ==================== -->
+      <div class="app-ribbon-group" data-app-ribbon="draft">
+        <div class="ribbon-panel active" data-rpanel="home">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtDraftPlanner.createBlankDraft(true)">
+                <span class="r-big-icon">📄</span>
+                <span>새 계획서</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.loadSample()">
+                <span class="r-big-icon">🎄</span>
+                <span>예시 불러오기</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.saveToLibrary()">
+                <span class="r-big-icon">💾</span>
+                <span>문서함 저장</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openLibraryModal()">
+                <span class="r-big-icon">🗂️</span>
+                <span>문서함 열기</span>
+              </button>
+            </div>
+            <div class="r-group-title">문서 관리</div>
+          </div>
+
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtDraftPlanner.toggleContentMode()">
+                <span class="r-big-icon">📋</span>
+                <span>요약 / 상세</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.toggleAttachment()">
+                <span class="r-big-icon">📎</span>
+                <span>붙임 표시</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.restoreAutoDraft()">
+                <span class="r-big-icon">↺</span>
+                <span>자동작성 복원</span>
+              </button>
+            </div>
+            <div class="r-group-title">기안 자동작성 옵션</div>
+          </div>
+
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openShareModal()">
+                <span class="r-big-icon">🔗</span>
+                <span>모바일 공유</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.copyRichHtml('draft')">
+                <span class="r-big-icon">📑</span>
+                <span>서식 복사</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openExportModal()">
+                <span class="r-big-icon">🖨️</span>
+                <span>인쇄 / .doc</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openSettingsModal()">
+                <span class="r-big-icon">⚙️</span>
+                <span>기관·결재 설정</span>
+              </button>
+            </div>
+            <div class="r-group-title">공유 및 내보내기</div>
+          </div>
+        </div>
+
+        <div class="ribbon-panel" data-rpanel="insert">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtDraftPlanner.insertSymbolAtCursor('◎')">
+                <span class="r-big-icon">◎</span>
+                <span>항목 기호 ◎</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.insertSymbolAtCursor('• ')">
+                <span class="r-big-icon">•</span>
+                <span>글머리 •</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.insertSymbolAtCursor('1. ')">
+                <span class="r-big-icon">①</span>
+                <span>번호 1.</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.insertSymbolAtCursor('\n◎세부 활동명: ')">
+                <span class="r-big-icon">➕</span>
+                <span>세부 활동 줄</span>
+              </button>
+            </div>
+            <div class="r-group-title">기호 · 항목 빠른 삽입</div>
+          </div>
+        </div>
+
+        <div class="ribbon-panel" data-rpanel="layout">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtDraftPlanner.toggleContentMode()">
+                <span class="r-big-icon">↔️</span>
+                <span>주요내용 전환</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.toggleAttachment()">
+                <span class="r-big-icon">📎</span>
+                <span>붙임 포함 전환</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openSettingsModal()">
+                <span class="r-big-icon">🏛️</span>
+                <span>기관·결재선</span>
+              </button>
+            </div>
+            <div class="r-group-title">양식 설정</div>
+          </div>
+        </div>
+
+        <div class="ribbon-panel" data-rpanel="special">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtDraftPlanner.print('draft-only')">
+                <span class="r-big-icon">🖨️</span>
+                <span>내부기안 인쇄</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.print('draft-both')">
+                <span class="r-big-icon">📚</span>
+                <span>둘 다 인쇄</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.exportDoc('both')">
+                <span class="r-big-icon">💾</span>
+                <span>.doc 저장</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openInNewtWord('both')">
+                <span class="r-big-icon">📝</span>
+                <span>Word로 열기</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtDraftPlanner.openShareModal()">
+                <span class="r-big-icon">🔗</span>
+                <span>모바일 공유링크</span>
+              </button>
+            </div>
+            <div class="r-group-title">출력 및 공유</div>
+          </div>
+        </div>
       </div>
 
     </div>
@@ -774,6 +968,10 @@
           <!-- Formula Autocomplete Dropdown -->
           <div id="formulaAutocompletePopup" class="formula-autocomplete hidden"></div>
         </div>
+        <button id="openRowFormBtn" class="fx-form-btn" type="button" title="카드형 행 입력 폼" aria-label="행 입력">
+          <svg class="ui-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>행 입력</span>
+        </button>
       </div>
 
       <!-- Native Spreadsheet Scroll Grid -->
@@ -838,6 +1036,9 @@
       </div>
     </section>
 
+    <!-- ==================== VIEW 4: PROGRAM PLAN -> INTERNAL DRAFT ==================== -->
+    <section id="view-draft" class="office-view" aria-label="프로그램 계획서 및 내부기안 자동작성"></section>
+
   </main>
 
   <!-- ==================== 4. MS OFFICE AUTHENTIC STATUS BAR ==================== -->
@@ -855,9 +1056,9 @@
         <input
           type="range"
           id="workspaceZoomSlider"
-          min="60"
-          max="150"
-          step="10"
+          min="40"
+          max="200"
+          step="5"
           value="100"
           oninput="setWorkspaceZoom(this.value)"
         />
@@ -966,6 +1167,14 @@
               <p>16:9 와이드 슬라이드 템플릿 3장 세트</p>
             </div>
           </div>
+
+          <div class="bs-card" onclick="switchOfficeMode('draft'); closeFileBackstage();">
+            <div class="bs-card-icon draft-text">📑</div>
+            <div>
+              <strong>보물섬 프로그램 계획서 → 내부기안 자동작성</strong>
+              <p>왼쪽 계획서 작성 시 오른쪽 내부기안 A4 공문 실시간 자동생성</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -985,8 +1194,14 @@
   <!-- Toast Notification -->
   <div id="officeToast" class="office-toast hidden"></div>
 
+  <!-- Mobile PWA + AI Command Bar + Form View + Cloud Sync Mount -->
+  <div id="officeMobileSuiteRoot"></div>
+
   <!-- Main Instant App Script -->
-  <script src="app.js"></script>
+  <script src="xlsx-style.js?v=20261229v12"></script>
+  <script src="app.js?v=20261229v12"></script>
+  <script src="draft-planner.js?v=20261229v12"></script>
+  <script src="office-ai.js?v=20261229v12"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>
