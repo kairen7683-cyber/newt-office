@@ -2626,7 +2626,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v14';
+        const key = 'newtoffice_sw_reloaded_v17';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
@@ -2708,7 +2708,7 @@
       if (typeof setWorkspaceZoom === 'function') {
         setWorkspaceZoom(clamped);
       }
-      if (container.id === 'excelGridWrapper') {
+      if (container.id === 'excelGridWrapper' || container.id === 'wordScrollContainer') {
         const s = clamped / 100;
         container.scrollLeft = Math.max(0, anchorX * s - midX);
         container.scrollTop = Math.max(0, anchorY * s - midY);

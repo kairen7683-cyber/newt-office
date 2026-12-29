@@ -251,7 +251,8 @@ function setWorkspaceZoom(val) {
     excelTable.style.zoom = `${workspaceZoom}%`;
   }
   if (wordPage) {
-    wordPage.style.transform = `scale(${scale})`;
+    wordPage.style.zoom = `${workspaceZoom}%`;
+    wordPage.style.transform = '';
   }
   if (pptStage) {
     pptStage.style.transform = `scale(${scale})`;
@@ -2240,7 +2241,19 @@ async function handleGlobalFileOpen(event) {
           .map((line) => `<p>${escapeHtml(line) || '&nbsp;'}</p>`)
           .join('');
       } else {
-        editor.innerHTML = text;
+        const parsed = new DOMParser().parseFromString(text, 'text/html');
+        if (parsed && parsed.body) {
+          parsed.body.querySelectorAll('script, style, link, meta, title, iframe, object').forEach((n) => n.remove());
+          editor.innerHTML = parsed.body.innerHTML.trim() ? parsed.body.innerHTML : '<p class="docx-p">(빈 문서)</p>';
+        } else {
+          editor.innerHTML = '<p class="docx-p">(빈 문서)</p>';
+        }
+      }
+      if (workspaceZoom !== 100) setWorkspaceZoom(100);
+      const sc = document.getElementById('wordScrollContainer');
+      if (sc) {
+        sc.scrollTop = 0;
+        sc.scrollLeft = 0;
       }
       saveWordState();
       updateWordCounters();
@@ -2279,7 +2292,11 @@ function initWordEngine() {
 
 function saveWordState() {
   const editor = document.getElementById('wordPageEditor');
-  localStorage.setItem(STORAGE_KEYS.WORD_HTML, editor.innerHTML);
+  try {
+    localStorage.setItem(STORAGE_KEYS.WORD_HTML, editor.innerHTML);
+  } catch (err) {
+    console.warn('Word localStorage quota exceeded:', err);
+  }
   markAutoSaved();
   window.dispatchEvent(new CustomEvent('newoffice:dirty', { detail: { mode: 'word' } }));
 }
@@ -2486,16 +2503,60 @@ function loadWordTemplate(type, silent = false) {
 }
 
 async function importDocxFile(file) {
-  if (typeof mammoth === 'undefined') {
-    showToast('DOCX 파서를 불러오는 중입니다. 1초 후 다시 시도해 주세요.');
-    return;
-  }
   const arrayBuffer = await file.arrayBuffer();
-  const result = await mammoth.convertToHtml({ arrayBuffer });
-  document.getElementById('wordPageEditor').innerHTML = result.value || '<p>(빈 문서)</p>';
+  const baseName = (file.name || '').replace(/\.[^/.]+$/, '');
+  const titleInput = document.getElementById('docTitleInput');
+  if (titleInput && baseName) {
+    titleInput.value = baseName;
+    try {
+      localStorage.setItem(STORAGE_KEYS.TITLE, baseName);
+    } catch (_) {}
+  }
+
+  // Wait briefly for deferred JSZip script if still loading
+  if (typeof JSZip === 'undefined') {
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      if (typeof JSZip !== 'undefined') break;
+    }
+  }
+
+  let html = '';
+  let usedStyledEngine = false;
+  if (typeof JSZip !== 'undefined' && window.DocxStyleEngine && typeof window.DocxStyleEngine.convertDocxToStyledHtml === 'function') {
+    try {
+      const converted = await window.DocxStyleEngine.convertDocxToStyledHtml(arrayBuffer);
+      html = converted && converted.html ? converted.html : '';
+      usedStyledEngine = true;
+    } catch (err) {
+      console.warn('DocxStyleEngine fallback to mammoth:', err);
+    }
+  }
+
+  if (!usedStyledEngine) {
+    if (typeof mammoth === 'undefined') {
+      showToast('DOCX 파서를 불러오는 중입니다. 1초 후 다시 시도해 주세요.');
+      return;
+    }
+    const result = await mammoth.convertToHtml({ arrayBuffer });
+    html = result.value || '';
+  }
+
+  const editor = document.getElementById('wordPageEditor');
+  editor.innerHTML = html || '<p class="docx-p">(빈 문서)</p>';
+  if (workspaceZoom !== 100) setWorkspaceZoom(100);
+  const sc = document.getElementById('wordScrollContainer');
+  if (sc) {
+    sc.scrollTop = 0;
+    sc.scrollLeft = 0;
+  }
   saveWordState();
   updateWordCounters();
-  showToast(`워드 파일 '${file.name}' 열기 완료!`);
+  showToast(
+    usedStyledEngine
+      ? `워드 파일 '${file.name}' 열기 완료 (서식 적용)`
+      : `워드 파일 '${file.name}' 열기 완료 (기본 모드)`
+  );
 }
 
 function exportWordDoc() {
@@ -2511,9 +2572,21 @@ function exportWordDoc() {
       <style>
         @page { size: 21cm 29.7cm; margin: 2cm; }
         body { font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; font-size: 11pt; line-height: 1.65; color: #1e293b; }
-        table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-        th, td { border: 1px solid #64748b; padding: 6px 8px; }
-        th { background-color: #f1f5f9; font-weight: bold; }
+        .word-table-scroll { width: 100%; margin: 10px 0; }
+        table:not(.docx-tbl) { width: 100%; border-collapse: collapse; margin: 12px 0; }
+        table:not(.docx-tbl) th, table:not(.docx-tbl) td { border: 1px solid #64748b; padding: 6px 8px; }
+        table:not(.docx-tbl) th { background-color: #f1f5f9; font-weight: bold; }
+        table.docx-tbl { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        table.docx-tbl td, table.docx-tbl th { border: none; vertical-align: top; }
+        .docx-p { margin: 0 0 6pt 0; }
+        .draft-para { margin: 0 0 6pt 0; padding-left: 14pt; text-indent: -14pt; line-height: 1.8; }
+        .draft-below-heading { text-align: center; margin: 20pt 0 18pt 0; letter-spacing: 6pt; font-size: 10.5pt; }
+        .draft-sublist { margin: 0 0 20pt 8pt; }
+        .draft-subitem { margin: 0 0 4pt 0; line-height: 1.75; font-size: 10.5pt; }
+        .draft-subitem-key { display: inline; font-weight: normal; margin-right: 4pt; }
+        .draft-subitem-val { display: inline; }
+        .draft-subitem-detail-line { display: block; margin-left: 14pt; }
+        .draft-attachment-line { margin: 14pt 0 0 0; font-size: 10.5pt; }
       </style>
     </head>
     <body>${content}</body>

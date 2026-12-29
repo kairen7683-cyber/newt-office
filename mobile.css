@@ -36,6 +36,11 @@ body.theme-ppt {
   --no-accent-dark: #8e351e;
   --no-accent-soft: #fbece8;
 }
+body.theme-draft {
+  --no-accent: #1e3a5f;
+  --no-accent-dark: #152b47;
+  --no-accent-soft: #eaf0f8;
+}
 
 body {
   height: var(--vvh, 100dvh);
@@ -1443,17 +1448,44 @@ body:not(.theme-excel) .office-ai-dock {
     display: none;
   }
   .word-canvas-scroll {
-    padding: 10px 8px 32px;
+    display: block;
+    padding: 10px 8px 40px;
     background: #eef1f4;
+    overflow-x: auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .word-a4-page {
     width: 100%;
     max-width: 100%;
+    height: auto;
     min-height: 76dvh;
-    padding: 18px 16px;
+    margin: 0 auto;
+    padding: 14px 12px;
+    box-sizing: border-box;
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
     border-radius: 10px;
-    font-size: 14.5px;
+    font-size: 14px;
+    overflow-wrap: break-word;
+    word-break: keep-all;
+  }
+  .word-table-scroll {
+    position: relative;
+    border-radius: 6px;
+    padding-bottom: 4px;
+  }
+  .word-table-scroll > table.docx-tbl-wide {
+    width: max(100%, var(--docx-tbl-min-w, 640px));
+    min-width: var(--docx-tbl-min-w, 640px);
+  }
+  .word-table-scroll > table.docx-tbl-wide td,
+  .word-table-scroll > table.docx-tbl-wide th {
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .word-a4-page table.docx-tbl-card {
+    width: 100%;
+    max-width: 100%;
   }
 
   /* Mobile PowerPoint layout */
@@ -1496,11 +1528,15 @@ body:not(.theme-excel) .office-ai-dock {
     max-width: 92vw;
     font-size: 12.5px;
   }
+  body.theme-draft .office-toast {
+    bottom: calc(64px + var(--safe-bottom, 0px)) !important;
+  }
 }
 
 /* ==================== PINCH-TO-ZOOM CANVAS & FLOATING HUD ==================== */
 #excelGridWrapper,
 #wordScrollContainer,
+#draftRightScroll,
 .ppt-center-column {
   touch-action: pan-x pan-y;
 }

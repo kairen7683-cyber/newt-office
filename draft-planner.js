@@ -1772,6 +1772,13 @@
       }
     });
 
+    window.addEventListener('beforeprint', () => {
+      if (isDraftModeActive() && !document.body.dataset.printTarget) {
+        syncPlanFormFields();
+        document.body.dataset.printTarget = 'draft-both';
+      }
+    });
+
     window.addEventListener('afterprint', () => {
       delete document.body.dataset.printTarget;
       requestAnimationFrame(fitDraftSheetScale);
@@ -1796,6 +1803,9 @@
       });
       resizeObserver.observe(scrollEl);
     }
+    if (scrollEl && window.OfficePinchZoom && typeof window.OfficePinchZoom._bindContainer === 'function') {
+      window.OfficePinchZoom._bindContainer(scrollEl);
+    }
   }
 
   /* ==================== EXPORT HTML BUILDERS (Word / HWP Compatible) ==================== */
@@ -1807,7 +1817,8 @@
     const valTopStyle = `${cellBorder}background:#fff;color:#000;font-size:10pt;line-height:1.55;padding:8px 8px;vertical-align:top;white-space:pre-wrap;`;
 
     return `
-      <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #000;font-family:'Malgun Gothic','맑은 고딕',sans-serif;">
+      <div class="word-table-scroll" data-cols="4">
+      <table class="docx-tbl docx-tbl-wide" style="--docx-tbl-min-w:620px;width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #000;font-family:'Malgun Gothic','맑은 고딕',sans-serif;">
         <colgroup>
           <col style="width:16%" /><col style="width:41.5%" /><col style="width:14%" /><col style="width:28.5%" />
         </colgroup>
@@ -1865,12 +1876,76 @@
           <td colspan="3" style="${valTopStyle};height:100pt;">${esc(p.expectedEffect).replace(/\n/g, '<br/>')}</td>
         </tr>
       </table>
+      </div>
     `;
+  }
+
+  function serializeManualBodyForWord(rawHtml) {
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = String(rawHtml || '').replace(/\u200B/g, '');
+    wrapper.querySelectorAll('script, style').forEach((n) => n.remove());
+
+    const parts = [];
+    Array.from(wrapper.childNodes).forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = (node.nodeValue || '').trim();
+        if (txt) {
+          parts.push(`<p class="docx-p" style="margin:0 0 6pt 0;line-height:1.8;">${esc(txt)}</p>`);
+        }
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const el = node;
+      if (el.classList.contains('draft-para')) {
+        parts.push(`<p class="docx-p draft-para" style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${el.innerHTML}</p>`);
+      } else if (el.classList.contains('draft-below-heading')) {
+        parts.push(`<p class="docx-p draft-below-heading" style="text-align:center;margin:20pt 0 18pt 0;letter-spacing:6pt;font-size:10.5pt;">${el.innerHTML}</p>`);
+      } else if (el.classList.contains('draft-sublist')) {
+        const rows = [];
+        Array.from(el.children).forEach((item) => {
+          if (!item.classList || !item.classList.contains('draft-subitem')) return;
+          const keyEl = item.querySelector('.draft-subitem-key');
+          const valEl = item.querySelector('.draft-subitem-val');
+          const keyHtml = keyEl ? keyEl.innerHTML : '';
+          let valHtml = '';
+          if (valEl) {
+            const detailLines = valEl.querySelectorAll('.draft-subitem-detail-line');
+            if (detailLines.length > 0) {
+              valHtml = Array.from(detailLines).map((ln) => ln.innerHTML).join('<br/>');
+            } else {
+              valHtml = valEl.innerHTML;
+            }
+          }
+          rows.push(
+            `<tr>` +
+            `<td style="border:none;vertical-align:top;white-space:nowrap;padding:2px 6px 2px 0;font-size:10.5pt;">${keyHtml}</td>` +
+            `<td style="border:none;vertical-align:top;padding:2px 0;font-size:10.5pt;line-height:1.7;">${valHtml}</td>` +
+            `</tr>`
+          );
+        });
+        if (rows.length > 0) {
+          parts.push(
+            `<table class="docx-tbl docx-tbl-card" style="border-collapse:collapse;width:auto;margin:0 0 20pt 14pt;font-family:'Malgun Gothic','맑은 고딕',sans-serif;"><tbody>${rows.join('')}</tbody></table>`
+          );
+        }
+      } else if (el.classList.contains('draft-attachment-line')) {
+        parts.push(`<p class="docx-p draft-attachment-line" style="margin:14pt 0 0 0;font-size:10.5pt;">${el.innerHTML}</p>`);
+      } else if (el.tagName === 'TABLE') {
+        parts.push(el.outerHTML);
+      } else {
+        const inner = el.innerHTML || '';
+        if (inner.trim()) {
+          parts.push(`<p class="docx-p" style="margin:0 0 6pt 0;line-height:1.8;">${inner}</p>`);
+        }
+      }
+    });
+    return parts.join('');
   }
 
   function buildDraftExportHtml() {
     const model = buildInternalDraftModel(planState, orgSettings, options);
     const activeTitle = manualOverrides.title !== null ? manualOverrides.title : model.title;
+    const tdNone = 'border:none;';
     const subRowsHtml = model.subItems
       .map((it) => {
         const valContent = it.detailLines && it.detailLines.length
@@ -1878,51 +1953,57 @@
           : esc(it.value);
         return (
           `<tr>` +
-          `<td style="vertical-align:top;white-space:nowrap;padding:2px 6px 2px 0;font-size:10.5pt;">${esc(it.letter)}. ${esc(it.label)}:</td>` +
-          `<td style="vertical-align:top;padding:2px 0;font-size:10.5pt;line-height:1.7;">${valContent}</td>` +
+          `<td style="${tdNone}vertical-align:top;white-space:nowrap;padding:2px 6px 2px 0;font-size:10.5pt;">${esc(it.letter)}. ${esc(it.label)}:</td>` +
+          `<td style="${tdNone}vertical-align:top;padding:2px 0;font-size:10.5pt;line-height:1.7;">${valContent}</td>` +
           `</tr>`
         );
       })
       .join('');
 
     const bodyContent = manualOverrides.bodyHtml !== null
-      ? manualOverrides.bodyHtml
+      ? serializeManualBodyForWord(manualOverrides.bodyHtml)
       : (
-        `<p style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para1)}</p>` +
-        `<p style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para2)}</p>` +
-        `<p style="text-align:center;margin:20pt 0 18pt 0;letter-spacing:6pt;font-size:10.5pt;">- 아 래 -</p>` +
-        `<table style="border-collapse:collapse;margin:0 0 20pt 14pt;font-family:'Malgun Gothic','맑은 고딕',sans-serif;">${subRowsHtml}</table>` +
-        (model.attachmentLine ? `<p style="margin:14pt 0 0 0;font-size:10.5pt;">${esc(model.attachmentLine)}</p>` : '')
+        `<p class="docx-p draft-para" style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para1)}</p>` +
+        `<p class="docx-p draft-para" style="margin:0 0 6pt 0;padding-left:14pt;text-indent:-14pt;line-height:1.8;">${esc(model.para2)}</p>` +
+        `<p class="docx-p draft-below-heading" style="text-align:center;margin:20pt 0 18pt 0;letter-spacing:6pt;font-size:10.5pt;">- 아 래 -</p>` +
+        `<table class="docx-tbl docx-tbl-card" style="border-collapse:collapse;width:auto;margin:0 0 20pt 14pt;font-family:'Malgun Gothic','맑은 고딕',sans-serif;"><tbody>${subRowsHtml}</tbody></table>` +
+        (model.attachmentLine ? `<p class="docx-p draft-attachment-line" style="margin:14pt 0 0 0;font-size:10.5pt;">${esc(model.attachmentLine)}</p>` : '')
       );
 
     return `
       <div style="font-family:'Malgun Gothic','맑은 고딕',sans-serif;color:#000;font-size:10.5pt;">
-        <h2 style="text-align:center;font-size:17pt;font-weight:bold;margin:10pt 0 26pt 0;">${esc(model.orgName)}</h2>
-        <table style="border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:11pt;line-height:1.7;">
-          <tr><td style="width:52pt;">수신인</td><td>: ${esc(model.recipient)}</td></tr>
-          <tr><td colspan="2">${model.via ? `(경유) ${esc(model.via)}` : '(경유)'}</td></tr>
-          <tr><td style="vertical-align:top;">제 &nbsp; 목</td><td>: ${esc(activeTitle)}</td></tr>
+        <h2 class="docx-p" style="text-align:center;font-size:17pt;font-weight:bold;color:#000;border:none;padding:0;margin:10pt 0 26pt 0;">${esc(model.orgName)}</h2>
+        <table class="docx-tbl docx-tbl-card" style="border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:11pt;line-height:1.7;">
+          <tbody>
+            <tr><td style="${tdNone}width:52pt;padding:2px 0;">수신인</td><td style="${tdNone}padding:2px 0;">: ${esc(model.recipient)}</td></tr>
+            <tr><td colspan="2" style="${tdNone}padding:2px 0;">${model.via ? `(경유) ${esc(model.via)}` : '(경유)'}</td></tr>
+            <tr><td style="${tdNone}vertical-align:top;padding:2px 0;">제 &nbsp; 목</td><td style="${tdNone}padding:2px 0;">: ${esc(activeTitle)}</td></tr>
+          </tbody>
         </table>
         <div style="border-top:4.5pt solid #4c4c4c;margin:6pt 0 14pt 0;height:0;line-height:0;font-size:0;">&nbsp;</div>
         <div style="min-height:420pt;">${bodyContent}</div>
         <div style="border-top:4.5pt solid #4c4c4c;margin:28pt 0 10pt 0;height:0;line-height:0;font-size:0;">&nbsp;</div>
-        <table style="width:100%;border-collapse:collapse;font-size:10.5pt;margin-bottom:16pt;">
-          <tr>
-            <td style="width:33%;text-align:left;">담당 &nbsp;&nbsp;&nbsp;&nbsp; ${esc(model.manager)}</td>
-            <td style="width:34%;text-align:center;">${esc(model.directorLabel)} &nbsp;&nbsp;&nbsp;&nbsp; ${esc(model.directorName)}</td>
-            <td style="width:33%;text-align:right;">${esc(model.ceoLabel)} &nbsp;&nbsp;&nbsp;&nbsp; ${esc(model.ceoName)}</td>
-          </tr>
+        <table class="docx-tbl docx-tbl-card" style="width:100%;border-collapse:collapse;font-size:10.5pt;margin-bottom:16pt;">
+          <tbody>
+            <tr>
+              <td style="${tdNone}width:33%;text-align:left;padding:2px 0;">담당 &nbsp;&nbsp;&nbsp;&nbsp; ${esc(model.manager)}</td>
+              <td style="${tdNone}width:34%;text-align:center;padding:2px 0;">${esc(model.directorLabel)} &nbsp;&nbsp;&nbsp;&nbsp; ${esc(model.directorName)}</td>
+              <td style="${tdNone}width:33%;text-align:right;padding:2px 0;">${esc(model.ceoLabel)} &nbsp;&nbsp;&nbsp;&nbsp; ${esc(model.ceoName)}</td>
+            </tr>
+          </tbody>
         </table>
-        <table style="width:100%;border-collapse:collapse;font-size:9.5pt;line-height:1.75;">
-          <tr>
-            <td style="width:54%;">시행 &nbsp; ${esc(model.docNum)}</td>
-            <td style="width:46%;">접수 &nbsp; ${esc(model.recvDate)}</td>
-          </tr>
-          <tr><td colspan="2">${esc(model.address)}</td></tr>
-          <tr>
-            <td>${model.phone ? `담당자전화 ${esc(model.phone)}` : ''}</td>
-            <td>${model.email ? `담당자이메일 ${esc(model.email)}` : ''}</td>
-          </tr>
+        <table class="docx-tbl docx-tbl-card" style="width:100%;border-collapse:collapse;font-size:9.5pt;line-height:1.75;">
+          <tbody>
+            <tr>
+              <td style="${tdNone}width:54%;padding:1px 0;">시행 &nbsp; ${esc(model.docNum)}</td>
+              <td style="${tdNone}width:46%;padding:1px 0;">접수 &nbsp; ${esc(model.recvDate)}</td>
+            </tr>
+            <tr><td colspan="2" style="${tdNone}padding:1px 0;">${esc(model.address)}</td></tr>
+            <tr>
+              <td style="${tdNone}padding:1px 0;">${model.phone ? `담당자전화 ${esc(model.phone)}` : ''}</td>
+              <td style="${tdNone}padding:1px 0;">${model.email ? `담당자이메일 ${esc(model.email)}` : ''}</td>
+            </tr>
+          </tbody>
         </table>
       </div>
     `;
@@ -2120,6 +2201,10 @@
       `<style>` +
       `@page { size: 210mm 297mm; margin: 18mm 18mm 16mm 18mm; }` +
       `body { font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; color: #000; font-size: 10.5pt; }` +
+      `.word-table-scroll { width: 100%; margin: 0; }` +
+      `table.docx-tbl { border-collapse: collapse; }` +
+      `table.docx-tbl td, table.docx-tbl th { border: none; }` +
+      `.docx-p { margin: 0 0 6pt 0; }` +
       `.draft-para { margin: 0 0 6pt 0; padding-left: 14pt; text-indent: -14pt; line-height: 1.8; }` +
       `.draft-below-heading { text-align: center; margin: 20pt 0 18pt 0; letter-spacing: 6pt; font-size: 10.5pt; }` +
       `.draft-sublist { margin: 0 0 20pt 8pt; }` +
@@ -2189,11 +2274,21 @@
     if (!editor) return;
     editor.innerHTML = buildExportDocumentBody(which || 'both');
     const cleanBase = String(planState.programName || '프로그램').trim().replace(/[\\/:*?"<>|]/g, '_');
+    const fullTitle = `${cleanBase}_내부기안`;
     const titleEl = document.getElementById('docTitleInput');
-    if (titleEl) titleEl.value = `${cleanBase}_내부기안`;
+    if (titleEl) titleEl.value = fullTitle;
+    try {
+      localStorage.setItem('newt_office_doc_title_v3', fullTitle);
+    } catch (_) {}
     if (typeof window.saveWordState === 'function') window.saveWordState();
     if (typeof window.updateWordCounters === 'function') window.updateWordCounters();
     if (typeof window.switchOfficeMode === 'function') window.switchOfficeMode('word');
+    if (typeof window.setWorkspaceZoom === 'function') window.setWorkspaceZoom(100);
+    const sc = document.getElementById('wordScrollContainer');
+    if (sc) {
+      sc.scrollTop = 0;
+      sc.scrollLeft = 0;
+    }
     toast('NewtOffice Word 탭으로 보냈습니다.');
   }
 
