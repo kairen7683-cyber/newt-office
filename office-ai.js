@@ -758,9 +758,21 @@
     if (installBtn) installBtn.style.display = 'inline-flex';
   });
 
+  const CLOUD_MODE_META = {
+    excel: { key: 'excel', letter: 'X', label: 'Excel', saveLabel: 'Excel 저장' },
+    word: { key: 'word', letter: 'W', label: 'Word', saveLabel: 'Word 저장' },
+    ppt: { key: 'ppt', letter: 'P', label: 'PPT', saveLabel: 'PPT 저장' },
+    draft: { key: 'draft', letter: '기', label: '기안', saveLabel: '문서 저장' },
+  };
+  function getCloudModeMeta(mode) {
+    return CLOUD_MODE_META[String(mode || 'excel').toLowerCase()] || CLOUD_MODE_META.excel;
+  }
+
   const OfficeHubAPI = {
     _pinResolvers: [],
     _autoSaveTimer: null,
+    activeFilter: 'all',
+    _cachedDocs: [],
     getBaseUrl() {
       if (window.location.pathname.startsWith('/office')) return '';
       return (localStorage.getItem(CLOUD_KEYS.HUB_URL) || 'https://hub.chemplantstudio.com').replace(/\/+$/, '');
@@ -895,26 +907,41 @@
         this.setDocId(doc.doc_id);
         const titleEl = document.getElementById('docTitleInput');
         if (titleEl && doc.title) titleEl.value = doc.title;
+        if (doc.title) {
+          try { localStorage.setItem(STORAGE_KEYS.TITLE, doc.title); } catch (_) {}
+        }
         if (Array.isArray(doc.excel_sheets) && doc.excel_sheets.length > 0) {
           excelSheets = doc.excel_sheets;
           activeSheetIdx = Math.max(0, Math.min(excelSheets.length - 1, doc.active_sheet_idx || 0));
           selectedRow = 0;
           selectedCol = 0;
           if (typeof invalidateHyperFormulaCache === 'function') invalidateHyperFormulaCache();
-          localStorage.setItem(STORAGE_KEYS.EXCEL_DATA, JSON.stringify(excelSheets));
+          try { localStorage.setItem(STORAGE_KEYS.EXCEL_DATA, JSON.stringify(excelSheets)); } catch (_) {}
         }
         if (typeof doc.word_html === 'string' && document.getElementById('wordPageEditor')) {
           document.getElementById('wordPageEditor').innerHTML = doc.word_html;
-          localStorage.setItem(STORAGE_KEYS.WORD_HTML, doc.word_html);
+          try { localStorage.setItem(STORAGE_KEYS.WORD_HTML, doc.word_html); } catch (_) {}
         }
         if (Array.isArray(doc.ppt_deck) && doc.ppt_deck.length > 0) {
           pptDeck = doc.ppt_deck;
-          localStorage.setItem(STORAGE_KEYS.PPT_DECK, JSON.stringify(pptDeck));
+          try { localStorage.setItem(STORAGE_KEYS.PPT_DECK, JSON.stringify(pptDeck)); } catch (_) {}
         }
-        if (typeof switchOfficeMode === 'function') switchOfficeMode(doc.mode || 'excel');
+        const targetMode = doc.mode || 'excel';
+        if (typeof switchOfficeMode === 'function') switchOfficeMode(targetMode);
+        if (targetMode === 'word') {
+          if (typeof workspaceZoom !== 'undefined' && workspaceZoom !== 100 && typeof setWorkspaceZoom === 'function') {
+            setWorkspaceZoom(100);
+          }
+          const sc = document.getElementById('wordScrollContainer');
+          if (sc) {
+            sc.scrollTop = 0;
+            sc.scrollLeft = 0;
+          }
+        }
         this.setCloudBtnState('synced', `v${doc.version}`);
         closeOverlay('cloudDocsModal');
-        if (typeof showToast === 'function') showToast(`'${doc.title}' 문서를 열었습니다.`);
+        const modeMeta = getCloudModeMeta(targetMode);
+        if (typeof showToast === 'function') showToast(`[${modeMeta.label}] '${doc.title}' 문서를 열었습니다.`);
       } catch (err) {
         if (typeof showToast === 'function') showToast(`불러오기 실패: ${err.message}`);
       }
@@ -934,11 +961,125 @@
         if (typeof showToast === 'function') showToast(`삭제 실패: ${err.message}`);
       }
     },
+    formatDocSubStat(doc, modeKey) {
+      if (modeKey === 'excel') return `시트 ${Number(doc.sheet_count) || 0}개`;
+      if (modeKey === 'word') return Number(doc.word_chars) > 0 ? `약 ${Number(doc.word_chars).toLocaleString()}자` : '워드 문서';
+      if (modeKey === 'ppt') return Number(doc.slide_count) > 0 ? `슬라이드 ${Number(doc.slide_count)}장` : '프레젠테이션';
+      if (modeKey === 'draft') return '내부기안';
+      return '';
+    },
+    renderDocFilterBar() {
+      const bar = document.getElementById('cloudDocFilterBar');
+      if (!bar) return;
+      bar.textContent = '';
+      const docs = this._cachedDocs || [];
+      const counts = { all: docs.length, excel: 0, word: 0, ppt: 0 };
+      docs.forEach((d) => {
+        const k = getCloudModeMeta(d.mode).key;
+        if (counts[k] !== undefined) counts[k] += 1;
+      });
+      const tabs = [
+        { key: 'all', label: `전체 (${counts.all})` },
+        { key: 'excel', label: `Excel (${counts.excel})` },
+        { key: 'word', label: `Word (${counts.word})` },
+        { key: 'ppt', label: `PPT (${counts.ppt})` },
+      ];
+      tabs.forEach((t) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.role = 'tab';
+        btn.className = `cloud-filter-pill mode-${t.key}${this.activeFilter === t.key ? ' active' : ''}`;
+        btn.setAttribute('aria-selected', this.activeFilter === t.key ? 'true' : 'false');
+        btn.textContent = t.label;
+        btn.addEventListener('click', () => {
+          this.activeFilter = t.key;
+          this.renderDocFilterBar();
+          this.renderDocItems();
+        });
+        bar.appendChild(btn);
+      });
+    },
+    renderDocItems() {
+      const listEl = document.getElementById('cloudDocsList');
+      if (!listEl) return;
+      listEl.textContent = '';
+      const allDocs = this._cachedDocs || [];
+      const filtered = this.activeFilter === 'all'
+        ? allDocs
+        : allDocs.filter((d) => getCloudModeMeta(d.mode).key === this.activeFilter);
+      if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:18px;text-align:center;color:#7b8880;font-size:13px;';
+        empty.textContent = this.activeFilter === 'all'
+          ? '저장된 클라우드 문서가 없습니다.'
+          : `저장된 ${getCloudModeMeta(this.activeFilter).label} 문서가 없습니다.`;
+        listEl.appendChild(empty);
+        return;
+      }
+      const curId = this.getDocId();
+      filtered.forEach((doc) => {
+        const m = getCloudModeMeta(doc.mode);
+        const row = document.createElement('div');
+        row.className = `cloud-doc-item mode-${m.key}${doc.doc_id === curId ? ' active' : ''}`;
+
+        const iconTile = document.createElement('div');
+        iconTile.className = `cloud-doc-icon mode-${m.key}`;
+        iconTile.setAttribute('aria-hidden', 'true');
+        iconTile.textContent = m.letter;
+
+        const meta = document.createElement('div');
+        meta.className = 'cloud-doc-meta';
+        const strong = document.createElement('strong');
+        strong.textContent = doc.title;
+
+        const sub = document.createElement('div');
+        sub.className = 'cloud-doc-sub';
+        const pill = document.createElement('span');
+        pill.className = `cloud-mode-pill mode-${m.key}`;
+        pill.textContent = m.label;
+        const info = document.createElement('span');
+        info.className = 'cloud-doc-info';
+        const shortDt = String(doc.updated_at || '').replace('T', ' ').slice(5, 16);
+        const stat = this.formatDocSubStat(doc, m.key);
+        info.textContent = `${stat} · v${doc.version} · ${shortDt}`;
+        sub.appendChild(pill);
+        sub.appendChild(info);
+
+        meta.appendChild(strong);
+        meta.appendChild(sub);
+
+        const actions = document.createElement('div');
+        actions.className = 'cloud-doc-actions';
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className = `cloud-mini-btn load mode-${m.key}`;
+        loadBtn.textContent = '열기';
+        loadBtn.addEventListener('click', () => this.loadDoc(doc.doc_id));
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'cloud-mini-btn del del-icon';
+        delBtn.title = '삭제';
+        delBtn.setAttribute('aria-label', '삭제');
+        delBtn.appendChild(svgIcon('trash', 14));
+        delBtn.addEventListener('click', () => this.deleteDoc(doc.doc_id));
+        actions.appendChild(loadBtn);
+        actions.appendChild(delBtn);
+
+        row.appendChild(iconTile);
+        row.appendChild(meta);
+        row.appendChild(actions);
+        listEl.appendChild(row);
+      });
+    },
     async renderDocsModal() {
       const statusEl = document.getElementById('cloudHealthText');
       const listEl = document.getElementById('cloudDocsList');
+      const saveLbl = document.getElementById('cloudSaveModeLabel');
       const autoCb = document.getElementById('cloudAutoSyncToggle');
       if (autoCb) autoCb.checked = this.isAutoSync();
+      if (saveLbl) {
+        saveLbl.textContent = getCloudModeMeta(typeof currentMode !== 'undefined' ? currentMode : 'excel').saveLabel;
+      }
       if (statusEl) statusEl.textContent = '홈서버 연결 확인 중...';
       if (listEl) listEl.textContent = '';
 
@@ -954,47 +1095,9 @@
           const agy = health.agy_available ? 'AGY 정상' : 'AGY 미설정';
           statusEl.textContent = `연결됨 · 문서 ${health.doc_count ?? 0}개 · ${gem} · ${agy}`;
         }
-        const docs = docsData.docs || [];
-        if (!docs.length) {
-          const empty = document.createElement('div');
-          empty.style.cssText = 'padding:18px;text-align:center;color:#7b8880;font-size:13px;';
-          empty.textContent = '저장된 클라우드 문서가 없습니다.';
-          listEl.appendChild(empty);
-          return;
-        }
-        const curId = this.getDocId();
-        docs.forEach((doc) => {
-          const row = document.createElement('div');
-          row.className = `cloud-doc-item ${doc.doc_id === curId ? 'active' : ''}`;
-          const meta = document.createElement('div');
-          meta.className = 'cloud-doc-meta';
-          const strong = document.createElement('strong');
-          strong.textContent = doc.title;
-          const info = document.createElement('span');
-          const dt = String(doc.updated_at || '').replace('T', ' ').slice(0, 16);
-          info.textContent = `${doc.mode.toUpperCase()} · 시트 ${doc.sheet_count}개 · v${doc.version} · ${dt}`;
-          meta.appendChild(strong);
-          meta.appendChild(info);
-
-          const actions = document.createElement('div');
-          actions.className = 'cloud-doc-actions';
-          const loadBtn = document.createElement('button');
-          loadBtn.type = 'button';
-          loadBtn.className = 'cloud-mini-btn load';
-          loadBtn.textContent = '열기';
-          loadBtn.addEventListener('click', () => this.loadDoc(doc.doc_id));
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'cloud-mini-btn del';
-          delBtn.textContent = '삭제';
-          delBtn.addEventListener('click', () => this.deleteDoc(doc.doc_id));
-          actions.appendChild(loadBtn);
-          actions.appendChild(delBtn);
-
-          row.appendChild(meta);
-          row.appendChild(actions);
-          listEl.appendChild(row);
-        });
+        this._cachedDocs = docsData.docs || [];
+        this.renderDocFilterBar();
+        this.renderDocItems();
       } catch (err) {
         if (statusEl) statusEl.textContent = `연결 실패: ${err.message}`;
       }
@@ -2232,7 +2335,7 @@
               type: 'button',
               className: 'office-btn-primary',
               onClick: async () => { await OfficeHubAPI.saveCurrentDoc(false); await OfficeHubAPI.renderDocsModal(); },
-            }, [svgIcon('cloud', 15), el('span', { textContent: '현재 문서 저장' })]),
+            }, [svgIcon('cloud', 15), el('span', { id: 'cloudSaveModeLabel', textContent: '현재 문서 저장' })]),
             el('button', {
               type: 'button',
               className: 'office-btn-secondary',
@@ -2241,6 +2344,7 @@
             }),
           ]),
           el('div', { className: 'fmt-section-title', textContent: '클라우드 문서 목록' }),
+          el('div', { id: 'cloudDocFilterBar', className: 'cloud-filter-bar', role: 'tablist', 'aria-label': '문서 종류 필터' }),
           el('div', { id: 'cloudDocsList', className: 'cloud-doc-list' }),
         ]),
       ]),
@@ -2626,7 +2730,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v17';
+        const key = 'newtoffice_sw_reloaded_v18';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
