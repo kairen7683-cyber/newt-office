@@ -11,9 +11,9 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=20261230v18" />
-  <link rel="stylesheet" href="mobile.css?v=20261230v18" />
-  <link rel="stylesheet" href="draft-planner.css?v=20261230v18" />
+  <link rel="stylesheet" href="style.css?v=20261230v19" />
+  <link rel="stylesheet" href="mobile.css?v=20261230v19" />
+  <link rel="stylesheet" href="draft-planner.css?v=20261230v19" />
 </head>
 <body class="theme-excel">
 
@@ -147,16 +147,30 @@
   <section class="ms-ribbon-shell">
     <div class="ribbon-tab-strip">
       <button class="ribbon-file-tab" onclick="openFileBackstage()">파일</button>
-      <button class="ribbon-tab active" data-rtab="home" onclick="switchRibbonTab('home')">홈</button>
-      <button class="ribbon-tab" data-rtab="insert" onclick="switchRibbonTab('insert')">삽입</button>
-      <button class="ribbon-tab" data-rtab="layout" onclick="switchRibbonTab('layout')" id="layoutTabLabel">페이지 레이아웃</button>
-      <button class="ribbon-tab" data-rtab="special" onclick="switchRibbonTab('special')" id="specialTabLabel">수식 (400+ 함수)</button>
-      <button class="ribbon-tab" data-rtab="templates" onclick="switchRibbonTab('templates')">✨ 실무 양식 모음</button>
+      <button class="ribbon-tab active" data-rtab="home" onclick="switchRibbonTab('home', true)" ondblclick="toggleRibbonDeck()">홈</button>
+      <button class="ribbon-tab" data-rtab="insert" onclick="switchRibbonTab('insert', true)" ondblclick="toggleRibbonDeck()">삽입</button>
+      <button class="ribbon-tab" data-rtab="layout" onclick="switchRibbonTab('layout', true)" ondblclick="toggleRibbonDeck()" id="layoutTabLabel">페이지 레이아웃</button>
+      <button class="ribbon-tab" data-rtab="special" onclick="switchRibbonTab('special', true)" ondblclick="toggleRibbonDeck()" id="specialTabLabel">수식 (400+ 함수)</button>
+      <button class="ribbon-tab" data-rtab="templates" onclick="switchRibbonTab('templates', true)" ondblclick="toggleRibbonDeck()">✨ 실무 양식 모음</button>
 
       <div class="ribbon-right-actions">
         <span id="formulaEngineBadge" class="engine-status-pill" title="오리지널 엑셀 호환 수식 엔진 작동 중">⚡ 400+ 엑셀 함수 엔진 활성</span>
         <button class="ribbon-quick-btn" onclick="triggerGlobalFileOpen()">📂 파일 열기</button>
         <button class="ribbon-quick-btn" onclick="createNewDocument()">📄 새 문서</button>
+        <button
+          type="button"
+          id="ribbonCollapseBtn"
+          class="ribbon-collapse-btn"
+          onclick="toggleRibbonDeck()"
+          title="리본 메뉴 접기/펼치기 (Ctrl+F1)"
+          aria-label="리본 메뉴 접기"
+          aria-expanded="true"
+        >
+          <svg class="ui-svg ribbon-collapse-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="18 15 12 9 6 15"></polyline>
+          </svg>
+          <span class="ribbon-collapse-label">접기</span>
+        </button>
       </div>
     </div>
 
@@ -1198,11 +1212,11 @@
   <div id="officeMobileSuiteRoot"></div>
 
   <!-- Main Instant App Script -->
-  <script src="xlsx-style.js?v=20261230v18"></script>
-  <script src="docx-style.js?v=20261230v18"></script>
-  <script src="app.js?v=20261230v18"></script>
-  <script src="draft-planner.js?v=20261230v18"></script>
-  <script src="office-ai.js?v=20261230v18"></script>
+  <script src="xlsx-style.js?v=20261230v19"></script>
+  <script src="docx-style.js?v=20261230v19"></script>
+  <script src="app.js?v=20261230v19"></script>
+  <script src="draft-planner.js?v=20261230v19"></script>
+  <script src="office-ai.js?v=20261230v19"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>

@@ -27,7 +27,8 @@ const STORAGE_KEYS = {
   TITLE: 'newt_office_doc_title_v3',
   EXCEL_DATA: 'newt_office_excel_v3',
   WORD_HTML: 'newt_office_word_v3',
-  PPT_DECK: 'newt_office_ppt_v3'
+  PPT_DECK: 'newt_office_ppt_v3',
+  RIBBON_COLLAPSED: 'newt_office_ribbon_collapsed_v1'
 };
 
 /* ==================== INITIALIZATION ==================== */
@@ -66,6 +67,13 @@ window.addEventListener('DOMContentLoaded', () => {
   if (params.get('mode') === 'draft' || (window.location.hash || '').startsWith('#doc=')) {
     switchOfficeMode('draft');
   }
+
+  // Restore saved ribbon collapse state
+  try {
+    if (localStorage.getItem(STORAGE_KEYS.RIBBON_COLLAPSED) === '1') {
+      setRibbonCollapsed(true, false);
+    }
+  } catch (_) {}
 
   // Global keyboard handler
   window.addEventListener('keydown', handleGlobalKeyDown);
@@ -207,8 +215,34 @@ function switchOfficeMode(mode) {
   window.dispatchEvent(new CustomEvent('newoffice:modechange', { detail: { mode } }));
 }
 
-function switchRibbonTab(tabName) {
+function setRibbonCollapsed(collapsed, persist = true) {
+  const isCollapsed = Boolean(collapsed);
+  document.body.classList.toggle('ribbon-collapsed', isCollapsed);
+  const btn = document.getElementById('ribbonCollapseBtn');
+  if (btn) {
+    btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+    btn.setAttribute('aria-label', isCollapsed ? '리본 메뉴 펼치기' : '리본 메뉴 접기');
+    btn.setAttribute('title', isCollapsed ? '리본 메뉴 펼치기 (Ctrl+F1)' : '리본 메뉴 접기/펼치기 (Ctrl+F1)');
+    const lbl = btn.querySelector('.ribbon-collapse-label');
+    if (lbl) lbl.textContent = isCollapsed ? '펼치기' : '접기';
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.RIBBON_COLLAPSED, isCollapsed ? '1' : '0');
+    } catch (_) {}
+  }
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}
+
+function toggleRibbonDeck() {
+  setRibbonCollapsed(!document.body.classList.contains('ribbon-collapsed'), true);
+}
+
+function switchRibbonTab(tabName, fromUserClick = false) {
   activeRibbonTab = tabName;
+  if (fromUserClick && document.body.classList.contains('ribbon-collapsed')) {
+    setRibbonCollapsed(false, true);
+  }
 
   document.querySelectorAll('.ribbon-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.rtab === tabName);
@@ -1942,6 +1976,12 @@ function handleGlobalKeyDown(e) {
   const tag = activeEl?.tagName;
   const isWordEditor = activeEl?.id === 'wordPageEditor';
   const isFormField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (activeEl?.isContentEditable && !isWordEditor);
+
+  if ((e.ctrlKey || e.metaKey) && e.key === 'F1') {
+    e.preventDefault();
+    toggleRibbonDeck();
+    return;
+  }
 
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
