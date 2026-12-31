@@ -1098,10 +1098,10 @@
         this._cachedFiles = vaultData.files || [];
         if (vaultData.vault_url) this._vaultUrl = vaultData.vault_url;
         if (vaultData.office_folder) this._vaultFolder = vaultData.office_folder;
-        if (folderEl) folderEl.textContent = `${this._vaultFolder} 자동 저장`;
+        if (folderEl) folderEl.textContent = `Documents 폴더 전용 (저장: ${this._vaultFolder})`;
         if (linkEl) linkEl.href = this._vaultUrl || 'https://files.chemplantstudio.com';
         if (statusEl) {
-          statusEl.textContent = `연결됨 · 개인 클라우드 ${this._cachedFiles.length}개 · 통합 PIN 인증`;
+          statusEl.textContent = `연결됨 · Documents 폴더 ${this._cachedFiles.length}개 · PIN 전용`;
         }
         this.renderDocFilterBar();
         this.renderDocItems();
@@ -2352,7 +2352,7 @@
           ]),
           el('div', { className: 'fmt-section-title', textContent: '개인 클라우드 문서 목록' }),
           el('div', { id: 'cloudVaultToolbar', className: 'cloud-vault-toolbar' }, [
-            el('span', { id: 'cloudVaultFolderText', textContent: 'Documents/NewtOffice 자동 저장' }),
+            el('span', { id: 'cloudVaultFolderText', textContent: 'Documents 폴더 전용 (저장: Documents/NewtOffice)' }),
             el('a', {
               id: 'cloudVaultOpenLink',
               className: 'cloud-vault-link',
@@ -2748,7 +2748,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v21';
+        const key = 'newtoffice_sw_reloaded_v22';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
