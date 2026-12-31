@@ -2573,6 +2573,7 @@
     insertSymbolAtCursor,
     print,
     exportDoc,
+    buildExportDocumentBody,
     copyRichHtml,
     openInNewtWord,
     saveToLibrary,

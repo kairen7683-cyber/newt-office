@@ -719,7 +719,7 @@
 
   /* ==================== 5. HOME SERVER API & CLOUD SYNC ==================== */
   const CLOUD_KEYS = {
-    DOC_ID: 'newt_office_cloud_doc_id',
+    VAULT_PATH: 'newt_office_vault_path',
     AUTO_SYNC: 'newt_office_cloud_autosync',
     HUB_URL: 'newt_office_hub_url',
     TOKEN: 'assistant_token',
@@ -762,7 +762,7 @@
     excel: { key: 'excel', letter: 'X', label: 'Excel', saveLabel: 'Excel 저장' },
     word: { key: 'word', letter: 'W', label: 'Word', saveLabel: 'Word 저장' },
     ppt: { key: 'ppt', letter: 'P', label: 'PPT', saveLabel: 'PPT 저장' },
-    draft: { key: 'draft', letter: '기', label: '기안', saveLabel: '문서 저장' },
+    draft: { key: 'draft', letter: '기', label: '기안', saveLabel: '기안 저장' },
   };
   function getCloudModeMeta(mode) {
     return CLOUD_MODE_META[String(mode || 'excel').toLowerCase()] || CLOUD_MODE_META.excel;
@@ -771,10 +771,8 @@
   const OfficeHubAPI = {
     _pinResolvers: [],
     _autoSaveTimer: null,
-    activeSource: 'db',
     activeFilter: 'all',
-    _cachedDocs: [],
-    _cachedVaultFiles: [],
+    _cachedFiles: [],
     _vaultUrl: 'https://files.chemplantstudio.com',
     _vaultFolder: 'Documents/NewtOffice',
     getBaseUrl() {
@@ -788,12 +786,19 @@
       if (tok) localStorage.setItem(CLOUD_KEYS.TOKEN, tok);
       else localStorage.removeItem(CLOUD_KEYS.TOKEN);
     },
+    getVaultPath() {
+      return localStorage.getItem(CLOUD_KEYS.VAULT_PATH) || '';
+    },
+    setVaultPath(path) {
+      if (path) localStorage.setItem(CLOUD_KEYS.VAULT_PATH, path);
+      else localStorage.removeItem(CLOUD_KEYS.VAULT_PATH);
+    },
+    // Backwards-compatible aliases used by createNewDocument()
     getDocId() {
-      return localStorage.getItem(CLOUD_KEYS.DOC_ID) || '';
+      return this.getVaultPath();
     },
     setDocId(id) {
-      if (id) localStorage.setItem(CLOUD_KEYS.DOC_ID, id);
-      else localStorage.removeItem(CLOUD_KEYS.DOC_ID);
+      this.setVaultPath(id);
     },
     isAutoSync() {
       return localStorage.getItem(CLOUD_KEYS.AUTO_SYNC) === '1';
@@ -857,40 +862,45 @@
       if (state) btn.classList.add(state);
       const lbl = btn.querySelector('.btn-label');
       if (lbl) lbl.textContent = label || '클라우드';
-      btn.setAttribute('title', `홈서버 클라우드 (${label || '대기'})`);
+      btn.setAttribute('title', `개인 클라우드 (${label || '대기'})`);
     },
     async saveCurrentDoc(silent = false) {
       try {
         this.setCloudBtnState('syncing', '저장중');
+        const mode = typeof currentMode !== 'undefined' ? currentMode : 'excel';
         const titleEl = document.getElementById('docTitleInput');
         const wordEl = document.getElementById('wordPageEditor');
+        let wordHtml = wordEl ? wordEl.innerHTML : '';
+        if (mode === 'draft' && window.NewtDraftPlanner && typeof window.NewtDraftPlanner.buildExportDocumentBody === 'function') {
+          wordHtml = window.NewtDraftPlanner.buildExportDocumentBody('both');
+        }
+        let pptxBase64 = null;
+        if (mode === 'ppt' && typeof window.buildPptxBase64 === 'function') {
+          try { pptxBase64 = await window.buildPptxBase64(); } catch (_) {}
+        }
         const payload = {
-          doc_id: this.getDocId() || null,
-          title: (titleEl?.value || '2026_문서').trim() || '2026_문서',
-          mode: typeof currentMode !== 'undefined' ? currentMode : 'excel',
+          title: (titleEl?.value || '문서1').trim() || '문서1',
+          mode,
+          target_path: this.getVaultPath() || null,
           excel_sheets: typeof excelSheets !== 'undefined' ? excelSheets : [],
-          word_html: wordEl ? wordEl.innerHTML : '',
+          word_html: wordHtml,
           ppt_deck: typeof pptDeck !== 'undefined' ? pptDeck : [],
-          active_sheet_idx: typeof activeSheetIdx !== 'undefined' ? activeSheetIdx : 0,
+          pptx_base64: pptxBase64,
         };
-        const res = await this.apiFetch('/api/office/docs', {
+        const res = await this.apiFetch('/api/office/vault/save', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.doc) {
+        if (!res.ok || !data.file) {
           throw new Error(data.detail || `HTTP ${res.status}`);
         }
-        this.setDocId(data.doc.doc_id);
-        this.setCloudBtnState('synced', `v${data.doc.version}`);
+        this.setVaultPath(data.file.path);
+        this.setCloudBtnState('synced', '저장됨');
         if (!silent && typeof showToast === 'function') {
-          showToast(
-            data.doc.vault_path
-              ? `홈서버 + 개인 클라우드 저장 완료 (v${data.doc.version})`
-              : `홈서버 저장 완료 (v${data.doc.version})`
-          );
+          showToast(`개인 클라우드 저장 완료 (${data.file.name})`);
         }
-        return data.doc;
+        return data.file;
       } catch (err) {
         this.setCloudBtnState('error', '오류');
         if (!silent && typeof showToast === 'function') {
@@ -900,74 +910,19 @@
       }
     },
     async saveAsNewDoc() {
-      const oldId = this.getDocId();
-      this.setDocId('');
+      const oldPath = this.getVaultPath();
+      this.setVaultPath('');
       const saved = await this.saveCurrentDoc(false);
-      if (!saved && oldId) this.setDocId(oldId);
+      if (!saved && oldPath) this.setVaultPath(oldPath);
       if (saved) await this.renderDocsModal();
     },
-    async loadDoc(docId) {
-      try {
-        const res = await this.apiFetch(`/api/office/docs/${encodeURIComponent(docId)}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const doc = await res.json();
-        ExcelUndoManager.pushSnapshot();
-        this.setDocId(doc.doc_id);
-        const titleEl = document.getElementById('docTitleInput');
-        if (titleEl && doc.title) titleEl.value = doc.title;
-        if (doc.title) {
-          try { localStorage.setItem(STORAGE_KEYS.TITLE, doc.title); } catch (_) {}
-        }
-        if (Array.isArray(doc.excel_sheets) && doc.excel_sheets.length > 0) {
-          excelSheets = doc.excel_sheets;
-          activeSheetIdx = Math.max(0, Math.min(excelSheets.length - 1, doc.active_sheet_idx || 0));
-          selectedRow = 0;
-          selectedCol = 0;
-          if (typeof invalidateHyperFormulaCache === 'function') invalidateHyperFormulaCache();
-          try { localStorage.setItem(STORAGE_KEYS.EXCEL_DATA, JSON.stringify(excelSheets)); } catch (_) {}
-        }
-        if (typeof doc.word_html === 'string' && document.getElementById('wordPageEditor')) {
-          document.getElementById('wordPageEditor').innerHTML = doc.word_html;
-          try { localStorage.setItem(STORAGE_KEYS.WORD_HTML, doc.word_html); } catch (_) {}
-        }
-        if (Array.isArray(doc.ppt_deck) && doc.ppt_deck.length > 0) {
-          pptDeck = doc.ppt_deck;
-          try { localStorage.setItem(STORAGE_KEYS.PPT_DECK, JSON.stringify(pptDeck)); } catch (_) {}
-        }
-        const targetMode = doc.mode || 'excel';
-        if (typeof switchOfficeMode === 'function') switchOfficeMode(targetMode);
-        if (targetMode === 'word') {
-          if (typeof workspaceZoom !== 'undefined' && workspaceZoom !== 100 && typeof setWorkspaceZoom === 'function') {
-            setWorkspaceZoom(100);
-          }
-          const sc = document.getElementById('wordScrollContainer');
-          if (sc) {
-            sc.scrollTop = 0;
-            sc.scrollLeft = 0;
-          }
-        }
-        this.setCloudBtnState('synced', `v${doc.version}`);
-        closeOverlay('cloudDocsModal');
-        const modeMeta = getCloudModeMeta(targetMode);
-        if (typeof showToast === 'function') showToast(`[${modeMeta.label}] '${doc.title}' 문서를 열었습니다.`);
-      } catch (err) {
-        if (typeof showToast === 'function') showToast(`불러오기 실패: ${err.message}`);
-      }
+    async loadDoc(relPath) {
+      const name = String(relPath || '').split('/').pop() || '문서';
+      await this.openVaultFile(relPath, name);
     },
-    async deleteDoc(docId) {
-      if (!confirm('이 클라우드 문서를 삭제할까요?')) return;
-      try {
-        const res = await this.apiFetch(`/api/office/docs/${encodeURIComponent(docId)}`, { method: 'DELETE' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        if (this.getDocId() === docId) {
-          this.setDocId('');
-          this.setCloudBtnState('', '클라우드');
-        }
-        await this.renderDocsModal();
-        if (typeof showToast === 'function') showToast('클라우드 문서를 삭제했습니다.');
-      } catch (err) {
-        if (typeof showToast === 'function') showToast(`삭제 실패: ${err.message}`);
-      }
+    async deleteDoc(relPath) {
+      const name = String(relPath || '').split('/').pop() || '문서';
+      await this.deleteVaultFile(relPath, name);
     },
     formatBytes(n) {
       const size = Number(n) || 0;
@@ -987,55 +942,41 @@
         if (typeof window.openOfficeFile === 'function') {
           await window.openOfficeFile(file);
         }
+        this.setVaultPath(relPath);
+        this.setCloudBtnState('synced', '연결됨');
         closeOverlay('cloudDocsModal');
+        const ext = (fileName.split('.').pop() || '').toLowerCase();
+        const mKey = ['xlsx', 'xls', 'csv'].includes(ext) ? 'excel' : ext === 'pptx' ? 'ppt' : ext === 'json' ? 'draft' : 'word';
         if (typeof showToast === 'function') {
-          showToast(`[개인 클라우드] '${fileName}' 열기 완료`);
+          showToast(`[${getCloudModeMeta(mKey).label}] '${fileName}' 열기 완료`);
         }
       } catch (err) {
         if (typeof showToast === 'function') showToast(`개인 클라우드 열기 실패: ${err.message}`);
       }
     },
-    renderSourceTabs() {
-      const bar = document.getElementById('cloudSourceTabs');
-      const toolbar = document.getElementById('cloudVaultToolbar');
-      const folderEl = document.getElementById('cloudVaultFolderText');
-      const linkEl = document.getElementById('cloudVaultOpenLink');
-      if (folderEl) folderEl.textContent = `${this._vaultFolder} 자동 연동`;
-      if (linkEl) linkEl.href = this._vaultUrl || 'https://files.chemplantstudio.com';
-      if (toolbar) toolbar.style.display = this.activeSource === 'vault' ? 'flex' : 'none';
-      if (!bar) return;
-      bar.textContent = '';
-      const sources = [
-        { key: 'db', label: `오피스 DB (${(this._cachedDocs || []).length})` },
-        { key: 'vault', label: `개인 클라우드 (${(this._cachedVaultFiles || []).length})` },
-      ];
-      sources.forEach((s) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `cloud-source-tab${this.activeSource === s.key ? ' active' : ''}`;
-        btn.textContent = s.label;
-        btn.addEventListener('click', () => {
-          this.activeSource = s.key;
-          this.activeFilter = 'all';
-          this.renderSourceTabs();
-          this.renderDocFilterBar();
-          this.renderDocItems();
-        });
-        bar.appendChild(btn);
-      });
-    },
-    formatDocSubStat(doc, modeKey) {
-      if (modeKey === 'excel') return `시트 ${Number(doc.sheet_count) || 0}개`;
-      if (modeKey === 'word') return Number(doc.word_chars) > 0 ? `약 ${Number(doc.word_chars).toLocaleString()}자` : '워드 문서';
-      if (modeKey === 'ppt') return Number(doc.slide_count) > 0 ? `슬라이드 ${Number(doc.slide_count)}장` : '프레젠테이션';
-      if (modeKey === 'draft') return '내부기안';
-      return '';
+    async deleteVaultFile(relPath, fileName) {
+      if (!confirm(`'${fileName}' 파일을 개인 클라우드에서 삭제할까요?`)) return;
+      try {
+        const res = await this.apiFetch(`/api/office/vault/file?path=${encodeURIComponent(relPath)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
+        if (this.getVaultPath() === relPath) {
+          this.setVaultPath('');
+          this.setCloudBtnState('', '클라우드');
+        }
+        await this.renderDocsModal();
+        if (typeof showToast === 'function') showToast(`'${fileName}' 파일을 삭제했습니다.`);
+      } catch (err) {
+        if (typeof showToast === 'function') showToast(`삭제 실패: ${err.message}`);
+      }
     },
     renderDocFilterBar() {
       const bar = document.getElementById('cloudDocFilterBar');
       if (!bar) return;
       bar.textContent = '';
-      const items = this.activeSource === 'vault' ? (this._cachedVaultFiles || []) : (this._cachedDocs || []);
+      const items = this._cachedFiles || [];
       const counts = { all: items.length, excel: 0, word: 0, ppt: 0 };
       items.forEach((d) => {
         const k = getCloudModeMeta(d.mode).key;
@@ -1066,85 +1007,24 @@
       const listEl = document.getElementById('cloudDocsList');
       if (!listEl) return;
       listEl.textContent = '';
-      if (this.activeSource === 'vault') {
-        const allFiles = this._cachedVaultFiles || [];
-        const filtered = this.activeFilter === 'all'
-          ? allFiles
-          : allFiles.filter((f) => getCloudModeMeta(f.mode).key === this.activeFilter);
-        if (!filtered.length) {
-          const empty = document.createElement('div');
-          empty.style.cssText = 'padding:18px;text-align:center;color:#7b8880;font-size:13px;';
-          empty.textContent = this.activeFilter === 'all'
-            ? '개인 클라우드에 오피스 문서가 없습니다.'
-            : `개인 클라우드에 ${getCloudModeMeta(this.activeFilter).label} 문서가 없습니다.`;
-          listEl.appendChild(empty);
-          return;
-        }
-        filtered.forEach((file) => {
-          const m = getCloudModeMeta(file.mode);
-          const row = document.createElement('div');
-          row.className = `cloud-doc-item mode-${m.key}`;
-
-          const iconTile = document.createElement('div');
-          iconTile.className = `cloud-doc-icon mode-${m.key}`;
-          iconTile.setAttribute('aria-hidden', 'true');
-          iconTile.textContent = m.letter;
-
-          const meta = document.createElement('div');
-          meta.className = 'cloud-doc-meta';
-          const strong = document.createElement('strong');
-          strong.textContent = file.name;
-
-          const sub = document.createElement('div');
-          sub.className = 'cloud-doc-sub';
-          const pill = document.createElement('span');
-          pill.className = `cloud-mode-pill mode-${m.key}`;
-          pill.textContent = m.label;
-          const info = document.createElement('span');
-          info.className = 'cloud-doc-info';
-          const shortDt = String(file.updated_at || '').replace('T', ' ').slice(5, 16);
-          info.textContent = `${file.folder} · ${this.formatBytes(file.size)} · ${shortDt}`;
-          sub.appendChild(pill);
-          sub.appendChild(info);
-
-          meta.appendChild(strong);
-          meta.appendChild(sub);
-
-          const actions = document.createElement('div');
-          actions.className = 'cloud-doc-actions';
-          const loadBtn = document.createElement('button');
-          loadBtn.type = 'button';
-          loadBtn.className = `cloud-mini-btn load mode-${m.key}`;
-          loadBtn.textContent = '열기';
-          loadBtn.addEventListener('click', () => this.openVaultFile(file.path, file.name));
-          actions.appendChild(loadBtn);
-
-          row.appendChild(iconTile);
-          row.appendChild(meta);
-          row.appendChild(actions);
-          listEl.appendChild(row);
-        });
-        return;
-      }
-
-      const allDocs = this._cachedDocs || [];
+      const allFiles = this._cachedFiles || [];
       const filtered = this.activeFilter === 'all'
-        ? allDocs
-        : allDocs.filter((d) => getCloudModeMeta(d.mode).key === this.activeFilter);
+        ? allFiles
+        : allFiles.filter((f) => getCloudModeMeta(f.mode).key === this.activeFilter);
       if (!filtered.length) {
         const empty = document.createElement('div');
         empty.style.cssText = 'padding:18px;text-align:center;color:#7b8880;font-size:13px;';
         empty.textContent = this.activeFilter === 'all'
-          ? '저장된 클라우드 문서가 없습니다.'
-          : `저장된 ${getCloudModeMeta(this.activeFilter).label} 문서가 없습니다.`;
+          ? '개인 클라우드에 저장된 오피스 문서가 없습니다.'
+          : `개인 클라우드에 ${getCloudModeMeta(this.activeFilter).label} 문서가 없습니다.`;
         listEl.appendChild(empty);
         return;
       }
-      const curId = this.getDocId();
-      filtered.forEach((doc) => {
-        const m = getCloudModeMeta(doc.mode);
+      const activePath = this.getVaultPath();
+      filtered.forEach((file) => {
+        const m = getCloudModeMeta(file.mode);
         const row = document.createElement('div');
-        row.className = `cloud-doc-item mode-${m.key}${doc.doc_id === curId ? ' active' : ''}`;
+        row.className = `cloud-doc-item mode-${m.key}${file.path === activePath ? ' active' : ''}`;
 
         const iconTile = document.createElement('div');
         iconTile.className = `cloud-doc-icon mode-${m.key}`;
@@ -1154,7 +1034,7 @@
         const meta = document.createElement('div');
         meta.className = 'cloud-doc-meta';
         const strong = document.createElement('strong');
-        strong.textContent = doc.title;
+        strong.textContent = file.name;
 
         const sub = document.createElement('div');
         sub.className = 'cloud-doc-sub';
@@ -1163,9 +1043,8 @@
         pill.textContent = m.label;
         const info = document.createElement('span');
         info.className = 'cloud-doc-info';
-        const shortDt = String(doc.updated_at || '').replace('T', ' ').slice(5, 16);
-        const stat = this.formatDocSubStat(doc, m.key);
-        info.textContent = `${stat} · v${doc.version} · ${shortDt}`;
+        const shortDt = String(file.updated_at || '').replace('T', ' ').slice(5, 16);
+        info.textContent = `${file.folder} · ${this.formatBytes(file.size)} · ${shortDt}`;
         sub.appendChild(pill);
         sub.appendChild(info);
 
@@ -1178,14 +1057,14 @@
         loadBtn.type = 'button';
         loadBtn.className = `cloud-mini-btn load mode-${m.key}`;
         loadBtn.textContent = '열기';
-        loadBtn.addEventListener('click', () => this.loadDoc(doc.doc_id));
+        loadBtn.addEventListener('click', () => this.openVaultFile(file.path, file.name));
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'cloud-mini-btn del del-icon';
         delBtn.title = '삭제';
         delBtn.setAttribute('aria-label', '삭제');
         delBtn.appendChild(svgIcon('trash', 14));
-        delBtn.addEventListener('click', () => this.deleteDoc(doc.doc_id));
+        delBtn.addEventListener('click', () => this.deleteVaultFile(file.path, file.name));
         actions.appendChild(loadBtn);
         actions.appendChild(delBtn);
 
@@ -1199,30 +1078,31 @@
       const statusEl = document.getElementById('cloudHealthText');
       const listEl = document.getElementById('cloudDocsList');
       const saveLbl = document.getElementById('cloudSaveModeLabel');
+      const folderEl = document.getElementById('cloudVaultFolderText');
+      const linkEl = document.getElementById('cloudVaultOpenLink');
       const autoCb = document.getElementById('cloudAutoSyncToggle');
       if (autoCb) autoCb.checked = this.isAutoSync();
       if (saveLbl) {
         saveLbl.textContent = getCloudModeMeta(typeof currentMode !== 'undefined' ? currentMode : 'excel').saveLabel;
       }
-      if (statusEl) statusEl.textContent = '홈서버 연결 확인 중...';
+      if (statusEl) statusEl.textContent = '개인 클라우드 연결 확인 중...';
       if (listEl) listEl.textContent = '';
 
       try {
-        const [, dRes, vRes] = await Promise.all([
+        const [, vRes] = await Promise.all([
           this.apiFetch('/api/office/health').then((r) => r.json().catch(() => ({}))),
-          this.apiFetch('/api/office/docs'),
-          this.apiFetch('/api/office/vault/files').catch(() => null),
+          this.apiFetch('/api/office/vault/files'),
         ]);
-        const docsData = await dRes.json().catch(() => ({ docs: [] }));
-        const vaultData = vRes && vRes.ok ? await vRes.json().catch(() => ({ files: [] })) : { files: [] };
-        this._cachedDocs = docsData.docs || [];
-        this._cachedVaultFiles = vaultData.files || [];
+        const vaultData = await vRes.json().catch(() => ({ files: [] }));
+        if (!vRes.ok) throw new Error(vaultData.detail || `HTTP ${vRes.status}`);
+        this._cachedFiles = vaultData.files || [];
         if (vaultData.vault_url) this._vaultUrl = vaultData.vault_url;
         if (vaultData.office_folder) this._vaultFolder = vaultData.office_folder;
+        if (folderEl) folderEl.textContent = `${this._vaultFolder} 자동 저장`;
+        if (linkEl) linkEl.href = this._vaultUrl || 'https://files.chemplantstudio.com';
         if (statusEl) {
-          statusEl.textContent = `연결됨 · DB ${this._cachedDocs.length} · 개인 클라우드 ${this._cachedVaultFiles.length} · 통합 PIN 인증`;
+          statusEl.textContent = `연결됨 · 개인 클라우드 ${this._cachedFiles.length}개 · 통합 PIN 인증`;
         }
-        this.renderSourceTabs();
         this.renderDocFilterBar();
         this.renderDocItems();
       } catch (err) {
@@ -2417,7 +2297,7 @@
     }, [
       el('div', { className: 'office-sheet' }, [
         el('div', { className: 'sheet-grabber', 'aria-hidden': 'true' }),
-        makeSheetHeader('cloud', '홈서버 클라우드 & 파일', () => closeOverlay('cloudDocsModal')),
+        makeSheetHeader('cloud', '개인 클라우드 & 파일', () => closeOverlay('cloudDocsModal')),
         el('div', { className: 'office-sheet-body' }, [
           el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px;' }, [
             el('button', {
@@ -2455,7 +2335,7 @@
                 if (typeof showToast === 'function') showToast(e.target.checked ? '자동 저장 ON (3초 디바운스)' : '자동 저장 OFF');
               },
             }),
-            el('span', { textContent: '수정 시 3초 후 홈서버 자동 저장' }),
+            el('span', { textContent: '수정 시 3초 후 개인 클라우드 자동 저장' }),
           ]),
           el('div', { style: 'display:flex;gap:8px;' }, [
             el('button', {
@@ -2470,10 +2350,9 @@
               onClick: () => OfficeHubAPI.saveAsNewDoc(),
             }),
           ]),
-          el('div', { className: 'fmt-section-title', textContent: '클라우드 문서 목록' }),
-          el('div', { id: 'cloudSourceTabs', className: 'cloud-source-tabs', role: 'tablist', 'aria-label': '저장소 선택' }),
-          el('div', { id: 'cloudVaultToolbar', className: 'cloud-vault-toolbar', style: 'display:none;' }, [
-            el('span', { id: 'cloudVaultFolderText', textContent: 'Documents/NewtOffice 자동 연동' }),
+          el('div', { className: 'fmt-section-title', textContent: '개인 클라우드 문서 목록' }),
+          el('div', { id: 'cloudVaultToolbar', className: 'cloud-vault-toolbar' }, [
+            el('span', { id: 'cloudVaultFolderText', textContent: 'Documents/NewtOffice 자동 저장' }),
             el('a', {
               id: 'cloudVaultOpenLink',
               className: 'cloud-vault-link',
@@ -2869,7 +2748,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v20';
+        const key = 'newtoffice_sw_reloaded_v21';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');

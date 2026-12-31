@@ -3431,11 +3431,8 @@ function renderPresentationSlide() {
   host.appendChild(stageClone);
 }
 
-function exportPptxFile() {
-  if (typeof PptxGenJS === 'undefined') {
-    showToast('PPTX 엔진을 준비 중입니다. 1초 후 다시 눌러주세요.');
-    return;
-  }
+function buildPptxInstance() {
+  if (typeof PptxGenJS === 'undefined') return null;
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
   const pxToIn = (px) => Number((px / 96).toFixed(3));
@@ -3447,7 +3444,7 @@ function exportPptxFile() {
     }
     if (s.notes) slide.addNotes(s.notes);
 
-    s.elements.forEach((el) => {
+    (s.elements || []).forEach((el) => {
       const x = pxToIn(el.x);
       const y = pxToIn(el.y);
       const w = pxToIn(el.w);
@@ -3485,7 +3482,22 @@ function exportPptxFile() {
       }
     });
   });
+  return pptx;
+}
 
+async function buildPptxBase64() {
+  const pptx = buildPptxInstance();
+  if (!pptx) return null;
+  return await pptx.write({ outputType: 'base64' });
+}
+window.buildPptxBase64 = buildPptxBase64;
+
+function exportPptxFile() {
+  const pptx = buildPptxInstance();
+  if (!pptx) {
+    showToast('PPTX 엔진을 준비 중입니다. 1초 후 다시 눌러주세요.');
+    return;
+  }
   const fileName = `${getCleanDocTitle()}.pptx`;
   pptx.writeFile({ fileName }).then(() => {
     showToast(`'${fileName}' 저장 완료!`);
@@ -3498,6 +3510,24 @@ async function importPptxFile(file) {
     return;
   }
   const zip = await JSZip.loadAsync(file);
+
+  // Lossless NewtOffice PPTX round-trip payload
+  const deckEntry = zip.files['docProps/newoffice_deck.json'];
+  if (deckEntry) {
+    try {
+      const parsedDeck = JSON.parse(await deckEntry.async('string'));
+      if (Array.isArray(parsedDeck) && parsedDeck.length > 0) {
+        pptDeck = parsedDeck;
+        currentSlideIndex = 0;
+        selectedElementId = null;
+        savePptState();
+        renderPptWorkspace();
+        showToast(`PPTX '${file.name}' (${parsedDeck.length}장) 열기 완료!`);
+        return;
+      }
+    } catch (_) {}
+  }
+
   const slideFiles = Object.keys(zip.files)
     .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
     .sort((a, b) => parseInt(a.match(/slide(\d+)\.xml/)[1], 10) - parseInt(b.match(/slide(\d+)\.xml/)[1], 10));

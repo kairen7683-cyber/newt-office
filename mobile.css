@@ -1141,33 +1141,6 @@ body:not(.theme-excel) .office-ai-dock {
   font-size: 12.5px;
   color: var(--no-text-secondary);
 }
-.cloud-source-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--no-surface);
-  border: 1px solid var(--no-border);
-}
-.cloud-source-tab {
-  height: 34px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--no-text-secondary);
-  font-family: var(--no-font);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-.cloud-source-tab.active {
-  background: #ffffff;
-  color: var(--no-text);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
-}
 .cloud-vault-toolbar {
   display: flex;
   align-items: center;
