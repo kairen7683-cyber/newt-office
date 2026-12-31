@@ -2254,15 +2254,15 @@ function exportExcelCSV() {
 }
 
 /* ==================== GLOBAL FILE OPEN ==================== */
-async function handleGlobalFileOpen(event) {
-  const file = event.target.files[0];
+async function openOfficeFile(file) {
   if (!file) return;
-  event.target.value = '';
 
   const ext = file.name.split('.').pop().toLowerCase();
   const baseName = file.name.replace(/\.[^/.]+$/, '');
   document.getElementById('docTitleInput').value = baseName;
-  localStorage.setItem(STORAGE_KEYS.TITLE, baseName);
+  try {
+    localStorage.setItem(STORAGE_KEYS.TITLE, baseName);
+  } catch (_) {}
 
   try {
     if (['xlsx', 'xls', 'csv'].includes(ext)) {
@@ -2309,6 +2309,14 @@ async function handleGlobalFileOpen(event) {
     console.error(err);
     showToast('파일 열기 오류: ' + err.message);
   }
+}
+window.openOfficeFile = openOfficeFile;
+
+async function handleGlobalFileOpen(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = '';
+  await openOfficeFile(file);
 }
 
 /* ============================================================================
