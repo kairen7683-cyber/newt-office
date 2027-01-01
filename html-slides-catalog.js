@@ -1001,6 +1001,186 @@
     return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">${grid}${bars}</svg>`;
   }
 
+  /* ==================== VECTOR SHAPE PRESETS (36) & SVG PATH ENGINE (v29) ==================== */
+  const SHAPE_CATEGORIES = [
+    '전체',
+    '기본 도형',
+    '다각형 · 별 · 배지',
+    '블록 화살표 · 프로세스',
+    '연결선 · 곡선 화살표',
+    '말풍선 · 리본 · 곡선',
+  ];
+
+  function polyPts(n, startDeg = -90, rx = 50, ry = 50) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = ((startDeg + (360 * i) / n) * Math.PI) / 180;
+      out.push({ x: +(50 + rx * Math.cos(a)).toFixed(2), y: +(50 + ry * Math.sin(a)).toFixed(2) });
+    }
+    return out;
+  }
+
+  function starPts(spikes, innerR = 20, outerR = 50, startDeg = -90) {
+    const out = [];
+    for (let i = 0; i < spikes * 2; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = ((startDeg + (180 * i) / spikes) * Math.PI) / 180;
+      out.push({ x: +(50 + r * Math.cos(a)).toFixed(2), y: +(50 + r * Math.sin(a)).toFixed(2) });
+    }
+    return out;
+  }
+
+  const SHAPE_PRESETS = [
+    // 기본 도형 (10)
+    { id: 'rect', name: '사각형', category: '기본 도형', closed: true, smooth: false, defaultW: 260, defaultH: 140, defaultText: '도형', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
+    { id: 'round_rect', name: '둥근 사각형', category: '기본 도형', closed: true, smooth: false, defaultW: 280, defaultH: 140, defaultText: '핵심 카드', points: [{ x: 10, y: 0, curve: true }, { x: 90, y: 0, curve: true }, { x: 100, y: 18, curve: true }, { x: 100, y: 82, curve: true }, { x: 90, y: 100, curve: true }, { x: 10, y: 100, curve: true }, { x: 0, y: 82, curve: true }, { x: 0, y: 18, curve: true }] },
+    { id: 'snip_rect', name: '모서리 잘린 사각', category: '기본 도형', closed: true, smooth: false, defaultW: 270, defaultH: 140, defaultText: '포인트', points: [{ x: 12, y: 0 }, { x: 88, y: 0 }, { x: 100, y: 20 }, { x: 100, y: 100 }, { x: 0, y: 100 }, { x: 0, y: 20 }] },
+    { id: 'pill', name: '캡슐 / 알약', category: '기본 도형', closed: true, smooth: false, defaultW: 240, defaultH: 76, defaultText: 'TAG', points: [{ x: 18, y: 0, curve: true }, { x: 82, y: 0, curve: true }, { x: 100, y: 50, curve: true }, { x: 82, y: 100, curve: true }, { x: 18, y: 100, curve: true }, { x: 0, y: 50, curve: true }] },
+    { id: 'ellipse', name: '원 / 타원', category: '기본 도형', closed: true, smooth: true, defaultW: 170, defaultH: 170, defaultText: '핵심', points: polyPts(8, -90, 50, 50) },
+    { id: 'triangle', name: '삼각형', category: '기본 도형', closed: true, smooth: false, defaultW: 200, defaultH: 170, defaultText: '핵심', points: [{ x: 50, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
+    { id: 'right_triangle', name: '직각삼각형', category: '기본 도형', closed: true, smooth: false, defaultW: 200, defaultH: 160, defaultText: '', points: [{ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
+    { id: 'diamond', name: '마름모', category: '기본 도형', closed: true, smooth: false, defaultW: 190, defaultH: 160, defaultText: '판단', points: [{ x: 50, y: 0 }, { x: 100, y: 50 }, { x: 50, y: 100 }, { x: 0, y: 50 }] },
+    { id: 'trapezoid', name: '사다리꼴', category: '기본 도형', closed: true, smooth: false, defaultW: 270, defaultH: 130, defaultText: '단계', points: [{ x: 18, y: 0 }, { x: 82, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
+    { id: 'parallelogram', name: '평행사변형', category: '기본 도형', closed: true, smooth: false, defaultW: 270, defaultH: 120, defaultText: '입력', points: [{ x: 18, y: 0 }, { x: 100, y: 0 }, { x: 82, y: 100 }, { x: 0, y: 100 }] },
+
+    // 다각형 · 별 · 배지 (7)
+    { id: 'pentagon', name: '오각형', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 180, defaultH: 170, defaultText: '5각', points: polyPts(5) },
+    { id: 'hexagon', name: '육각형', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 200, defaultH: 170, defaultText: '핵심 축', points: polyPts(6, 0) },
+    { id: 'octagon', name: '팔각형', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 180, defaultH: 180, defaultText: '주의', points: polyPts(8, 22.5) },
+    { id: 'star5', name: '별 (5각)', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 170, defaultH: 170, defaultText: 'BEST', defaultBg: '#f59e0b', points: starPts(5, 20, 50) },
+    { id: 'star8', name: '강조 배지 (8각)', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 170, defaultH: 170, defaultText: 'NEW', defaultBg: '#ef4444', points: starPts(8, 34, 50) },
+    { id: 'plus', name: '십자가 / 플러스', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 140, defaultH: 140, defaultText: '', points: [{ x: 34, y: 0 }, { x: 66, y: 0 }, { x: 66, y: 34 }, { x: 100, y: 34 }, { x: 100, y: 66 }, { x: 66, y: 66 }, { x: 66, y: 100 }, { x: 34, y: 100 }, { x: 34, y: 66 }, { x: 0, y: 66 }, { x: 0, y: 34 }, { x: 34, y: 34 }] },
+    { id: 'shield', name: '방패 / 보안', category: '다각형 · 별 · 배지', closed: true, smooth: false, defaultW: 160, defaultH: 180, defaultText: '보안', defaultBg: '#0f766e', points: [{ x: 50, y: 0 }, { x: 96, y: 16 }, { x: 92, y: 58 }, { x: 72, y: 84, curve: true }, { x: 50, y: 100, curve: true }, { x: 28, y: 84, curve: true }, { x: 8, y: 58 }, { x: 4, y: 16 }] },
+
+    // 블록 화살표 · 프로세스 (8)
+    { id: 'arrow_right', name: '오른쪽 화살표', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 250, defaultH: 96, defaultText: '다음 단계', points: [{ x: 0, y: 26 }, { x: 64, y: 26 }, { x: 64, y: 0 }, { x: 100, y: 50 }, { x: 64, y: 100 }, { x: 64, y: 74 }, { x: 0, y: 74 }] },
+    { id: 'arrow_left', name: '왼쪽 화살표', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 250, defaultH: 96, defaultText: '이전', points: [{ x: 36, y: 0 }, { x: 36, y: 26 }, { x: 100, y: 26 }, { x: 100, y: 74 }, { x: 36, y: 74 }, { x: 36, y: 100 }, { x: 0, y: 50 }] },
+    { id: 'arrow_up', name: '위쪽 화살표', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 110, defaultH: 190, defaultText: '성장', defaultBg: '#10b981', points: [{ x: 50, y: 0 }, { x: 100, y: 38 }, { x: 72, y: 38 }, { x: 72, y: 100 }, { x: 28, y: 100 }, { x: 28, y: 38 }, { x: 0, y: 38 }] },
+    { id: 'arrow_down', name: '아래쪽 화살표', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 110, defaultH: 190, defaultText: '하락', defaultBg: '#ef4444', points: [{ x: 28, y: 0 }, { x: 72, y: 0 }, { x: 72, y: 62 }, { x: 100, y: 62 }, { x: 50, y: 100 }, { x: 0, y: 62 }, { x: 28, y: 62 }] },
+    { id: 'arrow_double', name: '양방향 화살표', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 280, defaultH: 90, defaultText: '상호 연계', points: [{ x: 0, y: 50 }, { x: 22, y: 0 }, { x: 22, y: 28 }, { x: 78, y: 28 }, { x: 78, y: 0 }, { x: 100, y: 50 }, { x: 78, y: 100 }, { x: 78, y: 72 }, { x: 22, y: 72 }, { x: 22, y: 100 }] },
+    { id: 'chevron', name: '셰브론 (프로세스)', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 260, defaultH: 100, defaultText: 'STEP 01', points: [{ x: 0, y: 0 }, { x: 82, y: 0 }, { x: 100, y: 50 }, { x: 82, y: 100 }, { x: 0, y: 100 }, { x: 18, y: 50 }] },
+    { id: 'pentagon_arrow', name: '홈 오각형 (시작)', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 250, defaultH: 100, defaultText: '1단계 기획', points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 100, y: 50 }, { x: 80, y: 100 }, { x: 0, y: 100 }] },
+    { id: 'bent_arrow', name: '꺾인 화살표 (전환)', category: '블록 화살표 · 프로세스', closed: true, smooth: false, defaultW: 210, defaultH: 150, defaultText: '', points: [{ x: 0, y: 100 }, { x: 0, y: 24 }, { x: 64, y: 24 }, { x: 64, y: 0 }, { x: 100, y: 38 }, { x: 64, y: 76 }, { x: 64, y: 52 }, { x: 26, y: 52 }, { x: 26, y: 100 }] },
+
+    // 연결선 · 곡선 화살표 (5, open paths)
+    { id: 'line_arrow', name: '직선 화살표', category: '연결선 · 곡선 화살표', closed: false, smooth: false, arrowStart: false, arrowEnd: true, defaultW: 260, defaultH: 40, defaultText: '', points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] },
+    { id: 'line_double', name: '양끝 화살표 선', category: '연결선 · 곡선 화살표', closed: false, smooth: false, arrowStart: true, arrowEnd: true, defaultW: 280, defaultH: 40, defaultText: '', points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] },
+    { id: 'elbow_arrow', name: '꺾인 연결 화살표', category: '연결선 · 곡선 화살표', closed: false, smooth: false, arrowStart: false, arrowEnd: true, defaultW: 220, defaultH: 140, defaultText: '', points: [{ x: 0, y: 12 }, { x: 50, y: 12 }, { x: 50, y: 88 }, { x: 100, y: 88 }] },
+    { id: 'curve_arrow', name: '곡선 화살표', category: '연결선 · 곡선 화살표', closed: false, smooth: true, arrowStart: false, arrowEnd: true, defaultW: 260, defaultH: 140, defaultText: '', points: [{ x: 0, y: 88 }, { x: 34, y: 18 }, { x: 72, y: 14 }, { x: 100, y: 66 }] },
+    { id: 'brace_right', name: '중괄호 (묶음)', category: '연결선 · 곡선 화살표', closed: false, smooth: true, arrowStart: false, arrowEnd: false, defaultW: 64, defaultH: 220, defaultText: '', points: [{ x: 10, y: 0 }, { x: 54, y: 12 }, { x: 52, y: 38 }, { x: 96, y: 50 }, { x: 52, y: 62 }, { x: 54, y: 88 }, { x: 10, y: 100 }] },
+
+    // 말풍선 · 리본 · 곡선 (6)
+    { id: 'callout_rect', name: '말풍선 (하단 꼬리)', category: '말풍선 · 리본 · 곡선', closed: true, smooth: false, defaultW: 280, defaultH: 140, defaultText: '핵심 코멘트', defaultBg: '#fef3c7', defaultColor: '#1e293b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 74 }, { x: 40, y: 74 }, { x: 24, y: 100 }, { x: 22, y: 74 }, { x: 0, y: 74 }] },
+    { id: 'callout_left', name: '말풍선 (좌측 꼬리)', category: '말풍선 · 리본 · 곡선', closed: true, smooth: false, defaultW: 280, defaultH: 120, defaultText: '참고 의견', defaultBg: '#e0f2fe', defaultColor: '#0f172a', points: [{ x: 14, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 14, y: 100 }, { x: 14, y: 64 }, { x: 0, y: 50 }, { x: 14, y: 36 }] },
+    { id: 'ribbon_banner', name: '리본 배너', category: '말풍선 · 리본 · 곡선', closed: true, smooth: false, defaultW: 320, defaultH: 88, defaultText: 'SUMMARY', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 92, y: 50 }, { x: 100, y: 100 }, { x: 0, y: 100 }, { x: 8, y: 50 }] },
+    { id: 'bookmark', name: '북마크 / 라벨', category: '말풍선 · 리본 · 곡선', closed: true, smooth: false, defaultW: 130, defaultH: 190, defaultText: '01', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 50, y: 78 }, { x: 0, y: 100 }] },
+    { id: 'blob', name: '유기적 곡선 (블롭)', category: '말풍선 · 리본 · 곡선', closed: true, smooth: true, defaultW: 220, defaultH: 200, defaultText: '강조', defaultBg: '#6366f1', points: [{ x: 50, y: 4 }, { x: 86, y: 16 }, { x: 96, y: 52 }, { x: 80, y: 86 }, { x: 46, y: 96 }, { x: 12, y: 78 }, { x: 6, y: 42 }, { x: 22, y: 12 }] },
+    { id: 'wave_card', name: '웨이브 배너', category: '말풍선 · 리본 · 곡선', closed: true, smooth: true, defaultW: 340, defaultH: 130, defaultText: '핵심 메시지', defaultBg: '#0ea5e9', points: [{ x: 0, y: 14 }, { x: 32, y: 0 }, { x: 68, y: 24 }, { x: 100, y: 8 }, { x: 100, y: 90 }, { x: 66, y: 100 }, { x: 32, y: 80 }, { x: 0, y: 94 }] },
+  ];
+
+  function getShapePreset(id) {
+    return SHAPE_PRESETS.find((s) => s.id === id) || SHAPE_PRESETS[0];
+  }
+
+  function buildShapePathD(points, w, h, closed = true, globalSmooth = false) {
+    const pts = Array.isArray(points) && points.length ? points : SHAPE_PRESETS[0].points;
+    const n = pts.length;
+    if (n === 1) {
+      const px = ((pts[0].x || 0) * w) / 100;
+      const py = ((pts[0].y || 0) * h) / 100;
+      return `M ${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+    const pxPts = pts.map((p) => ({
+      x: ((Number(p.x) || 0) * w) / 100,
+      y: ((Number(p.y) || 0) * h) / 100,
+      curve: Boolean(p.curve),
+    }));
+    const getPt = (idx) => {
+      if (closed) return pxPts[((idx % n) + n) % n];
+      return pxPts[Math.max(0, Math.min(n - 1, idx))];
+    };
+    let d = `M ${pxPts[0].x.toFixed(1)} ${pxPts[0].y.toFixed(1)}`;
+    const segCount = closed ? n : n - 1;
+    for (let i = 0; i < segCount; i++) {
+      const p1 = getPt(i);
+      const p2 = getPt(i + 1);
+      const useCurve = globalSmooth || p1.curve || p2.curve;
+      if (!useCurve) {
+        d += ` L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      } else {
+        const p0 = getPt(i - 1);
+        const p3 = getPt(i + 2);
+        const c1x = p1.x + (p2.x - p0.x) / 6;
+        const c1y = p1.y + (p2.y - p0.y) / 6;
+        const c2x = p2.x - (p3.x - p1.x) / 6;
+        const c2y = p2.y - (p3.y - p1.y) / 6;
+        d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      }
+    }
+    if (closed) d += ' Z';
+    return d;
+  }
+
+  function buildArrowHeadSvg(pFrom, pTo, strokeColor, size = 14) {
+    if (!pFrom || !pTo) return '';
+    const dx = pTo.x - pFrom.x;
+    const dy = pTo.y - pFrom.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.001) return '';
+    const ux = dx / len;
+    const uy = dy / len;
+    const bx = pTo.x - ux * size;
+    const by = pTo.y - uy * size;
+    const px = -uy * (size * 0.56);
+    const py = ux * (size * 0.56);
+    const pts = `${pTo.x.toFixed(1)},${pTo.y.toFixed(1)} ${(bx + px).toFixed(1)},${(by + py).toFixed(1)} ${(bx - px).toFixed(1)},${(by - py).toFixed(1)}`;
+    return `<polygon points="${pts}" fill="${esc(strokeColor)}"/>`;
+  }
+
+  function convertLegacyToShapePoints(item) {
+    const t = item?.type || 'rect';
+    if (t === 'circle') {
+      const p = getShapePreset('ellipse');
+      return { points: p.points.map((x) => ({ ...x })), closed: true, smooth: true, arrowStart: false, arrowEnd: false };
+    }
+    if (t === 'roundRect') {
+      const p = getShapePreset('round_rect');
+      return { points: p.points.map((x) => ({ ...x })), closed: true, smooth: false, arrowStart: false, arrowEnd: false };
+    }
+    if (t === 'arrow') {
+      const p = getShapePreset('arrow_right');
+      return { points: p.points.map((x) => ({ ...x })), closed: true, smooth: false, arrowStart: false, arrowEnd: false };
+    }
+    if (t === 'callout') {
+      const p = getShapePreset('callout_rect');
+      return { points: p.points.map((x) => ({ ...x })), closed: true, smooth: false, arrowStart: false, arrowEnd: false };
+    }
+    if (t === 'line') {
+      return { points: [{ x: 0, y: 50 }, { x: 100, y: 50 }], closed: false, smooth: false, arrowStart: false, arrowEnd: false };
+    }
+    const p = getShapePreset('rect');
+    return { points: p.points.map((x) => ({ ...x })), closed: true, smooth: false, arrowStart: false, arrowEnd: false };
+  }
+
+  function renderShapePreviewSvg(preset) {
+    const W = 68, H = 46;
+    const scale = Math.min(54 / Math.max(40, preset.defaultW || 100), 34 / Math.max(30, preset.defaultH || 100));
+    const sw = Math.max(22, Math.round((preset.defaultW || 100) * scale));
+    const sh = Math.max(14, Math.round((preset.defaultH || 100) * scale));
+    const ox = Math.round((W - sw) / 2);
+    const oy = Math.round((H - sh) / 2);
+    const d = buildShapePathD(preset.points, sw, sh, preset.closed !== false, Boolean(preset.smooth));
+    const isOpen = preset.closed === false;
+    const col = preset.defaultBg || (isOpen ? '#2563eb' : '#4f46e5');
+    let heads = '';
+    if (isOpen && preset.points.length >= 2) {
+      const px = preset.points.map((p) => ({ x: (p.x * sw) / 100, y: (p.y * sh) / 100 }));
+      if (preset.arrowEnd) heads += buildArrowHeadSvg(px[px.length - 2], px[px.length - 1], col, 8);
+      if (preset.arrowStart) heads += buildArrowHeadSvg(px[1], px[0], col, 8);
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" class="hs-shape-prev-svg" aria-hidden="true"><g transform="translate(${ox},${oy})"><path d="${d}" fill="${isOpen ? 'none' : col}" fill-opacity="${isOpen ? '0' : '0.16'}" stroke="${col}" stroke-width="${isOpen ? 2.5 : 1.8}" stroke-linejoin="round" stroke-linecap="round"/>${heads}</g></svg>`;
+  }
+
   root.NewtHtmlSlidesCatalog = {
     THEMES,
     CATEGORIES,
@@ -1009,5 +1189,12 @@
     createSlide,
     getStarterTemplates,
     renderChartSvg,
+    SHAPE_CATEGORIES,
+    SHAPE_PRESETS,
+    getShapePreset,
+    buildShapePathD,
+    buildArrowHeadSvg,
+    convertLegacyToShapePoints,
+    renderShapePreviewSvg,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

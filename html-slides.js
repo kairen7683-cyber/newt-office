@@ -33,6 +33,12 @@
     replaceFreeImageId: null,
     isPointerDragging: false,
     activeTipTarget: null,
+    pointEditMode: false,
+    activeVertexIdx: -1,
+    shapeGalleryMode: 'add',
+    shapeGalleryCat: '전체',
+    drawMode: null, // null | 'polygon' | 'freehand'
+    drawPoints: [],
   };
 
   function getTooltipConfig() {
@@ -545,6 +551,30 @@
       if (act === 'jump') jumpToTooltip(sIdx, kind, key);
       else if (act === 'del') deleteTooltipAt(sIdx, kind, key);
     });
+
+    const shapeModal = document.createElement('div');
+    shapeModal.id = 'hsShapeModal';
+    shapeModal.className = 'hs-modal-backdrop';
+    shapeModal.innerHTML = `
+      <div class="hs-modal-card" role="dialog" aria-modal="true" aria-label="프리젠테이션 벡터 도형 갤러리">
+        <div class="hs-modal-head">
+          <h3 id="hsShapeModalTitle">벡터 도형 선택 (36종)</h3>
+          <button type="button" class="hs-modal-close" onclick="NewtHtmlSlides.closeModals()">×</button>
+        </div>
+        <div class="hs-modal-body">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+            <div class="hs-cat-bar" id="hsShapeCats" style="margin:0;"></div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.closeModals(); NewtHtmlSlides.startDrawShapeMode('polygon');">✏️ 자유 다각형 그리기</button>
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.closeModals(); NewtHtmlSlides.startDrawShapeMode('freehand');">〰️ 자유 곡선 그리기</button>
+            </div>
+          </div>
+          <div class="hs-shape-grid" id="hsShapeGrid"></div>
+          <div style="font-size:11.5px;color:#64748b;">도형을 삽입한 뒤 <b>✦ 점 편집</b>을 누르면 꼭짓점을 드래그·추가·삭제·곡선화하여 원하는 어떤 모양으로든 자유롭게 변형할 수 있습니다.</div>
+        </div>
+      </div>`;
+    shapeModal.addEventListener('click', (e) => { if (e.target === shapeModal) closeModals(); });
+    document.body.appendChild(shapeModal);
   }
 
   function closeModals() {
@@ -635,10 +665,23 @@
         return;
       }
       if (typeof currentMode === 'undefined' || currentMode !== 'slides') return;
+      if (state.drawMode) {
+        if (e.key === 'Escape') { e.preventDefault(); cancelDrawShapeMode(); }
+        else if (e.key === 'Enter' && state.drawMode === 'polygon') { e.preventDefault(); finishDrawShapeMode(); }
+        return;
+      }
       const active = document.activeElement;
       const editing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
       if (e.key === 'F5') { e.preventDefault(); startPresentation(false); return; }
       if (editing) return;
+      if (state.pointEditMode) {
+        if (e.key === 'Escape') { e.preventDefault(); exitPointEditMode(); return; }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && state.activeVertexIdx >= 0) {
+          e.preventDefault();
+          deleteSelectedVertex();
+          return;
+        }
+      }
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
@@ -767,6 +810,10 @@
       row.onclick = () => {
         state.currentIdx = i;
         state.selectedTarget = null;
+        state.pointEditMode = false;
+        state.activeVertexIdx = -1;
+        state.drawMode = null;
+        state.drawPoints = [];
         renderAll();
       };
       list.appendChild(row);
@@ -901,15 +948,18 @@
     const sl = currentSlide();
     if (!sizer || !sl) return;
     const selFreeId = state.selectedTarget?.kind === 'free' ? state.selectedTarget.id : null;
-    sizer.innerHTML = R().renderSlideHtml(sl, state.deck, state.currentIdx, state.deck.slides.length, true, selFreeId);
+    const peState = state.pointEditMode && selFreeId ? { itemId: selFreeId, activeVertexIdx: state.activeVertexIdx } : null;
+    sizer.innerHTML = R().renderSlideHtml(sl, state.deck, state.currentIdx, state.deck.slides.length, true, selFreeId, peState);
 
     const slideEl = sizer.querySelector('.ns-slide');
     if (slideEl) {
       // Blank canvas click clears selection
       slideEl.addEventListener('mousedown', (e) => {
         if (e.target === slideEl || e.target.classList.contains('ns-slide-content') || e.target.classList.contains('ns-cover-body')) {
-          if (state.selectedTarget !== null) {
+          if (state.selectedTarget !== null || state.pointEditMode) {
             state.selectedTarget = null;
+            state.pointEditMode = false;
+            state.activeVertexIdx = -1;
             renderStage(); renderInspector(); syncRibbonValues(); fitStageAndThumbs();
           }
         }
@@ -949,10 +999,17 @@
         const it = getFreeItemById(id);
         if (!it) return;
         itemEl.addEventListener('mousedown', (e) => {
-          if (e.target.classList.contains('ns-rh') || e.target.classList.contains('ns-rot-handle')) return;
+          if (
+            e.target.classList.contains('ns-rh') ||
+            e.target.classList.contains('ns-rot-handle') ||
+            e.target.classList.contains('ns-pt-vertex') ||
+            e.target.classList.contains('ns-pt-mid')
+          ) return;
           e.stopPropagation();
           if (state.selectedTarget?.kind !== 'free' || state.selectedTarget.id !== id) {
             state.selectedTarget = { kind: 'free', id };
+            state.pointEditMode = false;
+            state.activeVertexIdx = -1;
             renderStage();
             renderInspector();
             syncRibbonValues();
@@ -961,6 +1018,7 @@
             if (fresh) startFreeDrag(e, it, fresh);
             return;
           }
+          if (state.pointEditMode && it.type === 'shape') return;
           startFreeDrag(e, it, itemEl);
         });
         itemEl.querySelectorAll('.ns-rh').forEach((rh) => {
@@ -968,6 +1026,56 @@
         });
         const rotH = itemEl.querySelector('.ns-rot-handle');
         if (rotH) rotH.addEventListener('mousedown', (e) => startFreeRotate(e, it, itemEl));
+        itemEl.querySelectorAll('.ns-pt-vertex').forEach((vEl) => {
+          const vIdx = Number(vEl.dataset.ptIdx);
+          vEl.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            state.activeVertexIdx = vIdx;
+            itemEl.querySelectorAll('.ns-pt-vertex').forEach((x, xi) => x.classList.toggle('active', xi === vIdx));
+            startVertexDrag(e, it, vIdx, itemEl, false);
+          });
+          vEl.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (!Array.isArray(it.points) || !it.points[vIdx]) return;
+            pushUndo();
+            it.points[vIdx].curve = !it.points[vIdx].curve;
+            state.activeVertexIdx = vIdx;
+            saveState();
+            renderAll();
+          });
+          vEl.addEventListener('contextmenu', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            state.activeVertexIdx = vIdx;
+            deleteSelectedVertex();
+          });
+        });
+        itemEl.querySelectorAll('.ns-pt-mid').forEach((mEl) => {
+          const edgeIdx = Number(mEl.dataset.edgeIdx);
+          mEl.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (!Array.isArray(it.points) || it.points.length < 2) return;
+            const n = it.points.length;
+            const a = it.points[edgeIdx];
+            const b = it.points[(edgeIdx + 1) % n];
+            const newPt = {
+              x: +(((Number(a.x) || 0) + (Number(b.x) || 0)) / 2).toFixed(2),
+              y: +(((Number(a.y) || 0) + (Number(b.y) || 0)) / 2).toFixed(2),
+              curve: Boolean(it.smooth),
+            };
+            pushUndo();
+            const insertAt = edgeIdx + 1;
+            it.points.splice(insertAt, 0, newPt);
+            state.activeVertexIdx = insertAt;
+            renderStage();
+            fitStageAndThumbs();
+            const freshItem = document.querySelector(`.ns-free-item[data-free-id="${it.id}"]`);
+            if (freshItem) startVertexDrag(e, it, insertAt, freshItem, true);
+          });
+        });
         const txtEl = itemEl.querySelector('[data-free-text]');
         if (txtEl) {
           txtEl.addEventListener('mousedown', (e) => { if (document.activeElement === txtEl) e.stopPropagation(); });
@@ -1018,6 +1126,7 @@
 
     const notesEl = document.getElementById('hsNotesInput');
     if (notesEl) notesEl.value = sl.notes || '';
+    if (slideEl && state.drawMode) mountDrawOverlay(slideEl);
   }
 
   function renderInspector() {
@@ -1036,8 +1145,46 @@
     if (state.selectedTarget?.kind === 'free') {
       const it = getSelectedFree();
       if (!it) { state.selectedTarget = null; return renderInspector(); }
-      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', pin: '주석 핀 (ⓘ)', chart: '자유 그래프', image: '이미지' };
+      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', pin: '주석 핀 (ⓘ)', shape: '벡터 도형', chart: '자유 그래프', image: '이미지' };
       const curTip = normalizeTipObj(it.tooltip);
+      const isShapeEditable = ['shape', 'rect', 'roundRect', 'circle', 'arrow', 'callout', 'line'].includes(it.type);
+      const shapeLabel = it.type === 'shape' && it.shapePreset ? (C().getShapePreset(it.shapePreset).name || '벡터 도형') : (typeNames[it.type] || '자유 개체');
+      const shapeControlSec = isShapeEditable ? `
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">도형 모양 · 자유 변형</div>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn ${state.pointEditMode ? 'primary' : ''}" style="justify-content:center;" onclick="NewtHtmlSlides.togglePointEditMode()">${state.pointEditMode ? '✓ 점 편집 완료' : '✦ 점 편집'}</button>
+            <button type="button" class="hs-btn" style="justify-content:center;" onclick="NewtHtmlSlides.openShapeGallery('convert')">모양 바꾸기(36종)</button>
+          </div>
+          ${it.type === 'shape' ? `
+            ${state.pointEditMode ? `
+              <div style="font-size:11px;color:#4338ca;background:#eef2ff;padding:7px 9px;border-radius:8px;line-height:1.45;">
+                꼭짓점을 끌어 변형하고, 변 위의 <b>+</b>로 점을 추가하세요. 점 더블클릭: 곡선/각짐 · 우클릭/Delete: 삭제
+              </div>
+              <div class="hs-insp-grid2">
+                <button type="button" class="hs-btn" onclick="NewtHtmlSlides.toggleVertexCurve()">선택 점 곡선/각짐</button>
+                <button type="button" class="hs-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.deleteSelectedVertex()">선택 점 삭제</button>
+              </div>
+            ` : ''}
+            <div class="hs-insp-grid2">
+              <button type="button" class="hs-btn ${it.smooth ? 'primary' : ''}" onclick="NewtHtmlSlides.toggleShapeSmooth()">곡선화 ${it.smooth ? 'ON' : 'OFF'}</button>
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.toggleShapeClosed()">${it.closed === false ? '열린 선' : '닫힌 도형'}</button>
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.flipSelectedShape('h')">좌우 반전</button>
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.flipSelectedShape('v')">상하 반전</button>
+            </div>
+            <select class="hs-insp-select" onchange="NewtHtmlSlides.setShapeDash(this.value)">
+              <option value="" ${!it.strokeDash ? 'selected' : ''}>테두리: 실선</option>
+              <option value="10 6" ${it.strokeDash === '10 6' ? 'selected' : ''}>테두리: 점선</option>
+              <option value="3 5" ${it.strokeDash === '3 5' ? 'selected' : ''}>테두리: 도트</option>
+            </select>
+            ${it.closed === false ? `
+              <div class="hs-insp-grid2">
+                <button type="button" class="hs-btn ${it.arrowStart ? 'primary' : ''}" onclick="NewtHtmlSlides.toggleShapeArrow('start')">시작 화살촉</button>
+                <button type="button" class="hs-btn ${it.arrowEnd ? 'primary' : ''}" onclick="NewtHtmlSlides.toggleShapeArrow('end')">끝 화살촉</button>
+              </div>
+            ` : ''}
+          ` : ''}
+        </div>` : '';
       const fOpts = FONT_OPTS.map(([v, l]) => `<option value="${esc(v)}" ${(it.fontFamily || '') === v ? 'selected' : ''}>${l}</option>`).join('');
       let extra = '';
       if (it.type === 'chart') {
@@ -1072,8 +1219,9 @@
       el.innerHTML = `
         <div class="hs-insp-sec">
           <button type="button" class="hs-btn" style="align-self:flex-start;height:26px;font-size:11px;" onclick="NewtHtmlSlides.clearSelection()">← 슬라이드 설정</button>
-          <div style="font-size:14px;font-weight:800;color:#4f46e5;">${typeNames[it.type] || '자유 개체'}</div>
+          <div style="font-size:14px;font-weight:800;color:#4f46e5;">${esc(shapeLabel)}</div>
         </div>
+        ${shapeControlSec}
         <div class="hs-insp-sec">
           <div class="hs-insp-title">위치 · 크기 · 회전</div>
           <div class="hs-insp-grid2">
@@ -1256,13 +1404,13 @@
         <div class="hs-insp-title">자유 개체 추가</div>
         <div class="hs-insp-grid2">
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('text')">+ 텍스트 상자</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('roundRect')">+ 도형 상자</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('circle')">+ 원 / 배지</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')">+ 화살표</button>
+          <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.openShapeGallery('add')">+ 도형 (36종)</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.startDrawShapeMode('polygon')">+ 자유 다각형</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.startDrawShapeMode('freehand')">+ 자유 곡선</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addShapePreset('arrow_right')">+ 화살표</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})">+ 막대 그래프</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('image')">+ 이미지</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('pin')">+ 주석 핀(ⓘ)</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('callout')">+ 말풍선</button>
         </div>
         <span style="font-size:11px;color:#64748b;">슬라이드 안의 텍스트나 개체를 클릭하면 글자체·크기·색상·위치·호버 주석을 자유롭게 설정할 수 있습니다.</span>
       </div>
@@ -1554,8 +1702,533 @@
     pushUndo();
     sl.freeItems = sl.freeItems.filter((x) => x.id !== state.selectedTarget.id);
     state.selectedTarget = null;
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
     saveState();
     renderAll();
+  }
+
+  /* ==================== VECTOR SHAPE GALLERY, POINT EDIT & FREEFORM DRAW (v29) ==================== */
+  function openShapeGallery(mode = 'add') {
+    if (!state.initialized) init();
+    hideFloatTooltip();
+    ensureModals();
+    state.shapeGalleryMode = mode === 'convert' ? 'convert' : 'add';
+    const title = document.getElementById('hsShapeModalTitle');
+    if (title) title.textContent = state.shapeGalleryMode === 'convert' ? '선택 도형 모양 바꾸기 (36종)' : '프리젠테이션 벡터 도형 선택 (36종)';
+    renderShapeGallery();
+    document.getElementById('hsShapeModal')?.classList.add('open');
+  }
+
+  function renderShapeGallery() {
+    const catBar = document.getElementById('hsShapeCats');
+    const grid = document.getElementById('hsShapeGrid');
+    if (!catBar || !grid || !C().SHAPE_PRESETS) return;
+    catBar.innerHTML = C().SHAPE_CATEGORIES.map((cat) =>
+      `<button type="button" class="hs-cat-pill${state.shapeGalleryCat === cat ? ' active' : ''}" onclick="NewtHtmlSlides._setShapeCat('${esc(cat)}')">${esc(cat)}</button>`
+    ).join('');
+    const list = state.shapeGalleryCat === '전체'
+      ? C().SHAPE_PRESETS
+      : C().SHAPE_PRESETS.filter((s) => s.category === state.shapeGalleryCat);
+    grid.innerHTML = list.map((s) => `
+      <button type="button" class="hs-shape-card" onclick="NewtHtmlSlides._pickShape('${esc(s.id)}')" title="${esc(s.name)}">
+        ${C().renderShapePreviewSvg(s)}
+        <span>${esc(s.name)}</span>
+      </button>`).join('');
+  }
+
+  function _setShapeCat(cat) { state.shapeGalleryCat = cat; renderShapeGallery(); }
+  function _pickShape(shapeId) {
+    closeModals();
+    if (state.shapeGalleryMode === 'convert') convertSelectedToShape(shapeId);
+    else addShapePreset(shapeId);
+  }
+
+  function addShapePreset(shapeId = 'chevron', opts = {}) {
+    if (!state.initialized) init();
+    const sl = currentSlide();
+    if (!sl) return;
+    if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
+    const preset = C().getShapePreset(shapeId);
+    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const offset = (sl.freeItems.length % 5) * 18;
+    const isOpen = preset.closed === false;
+    pushUndo();
+    const item = {
+      id: uid('sh'),
+      type: 'shape',
+      shapePreset: preset.id,
+      x: Number.isFinite(opts.x) ? opts.x : 340 + offset,
+      y: Number.isFinite(opts.y) ? opts.y : 200 + offset,
+      w: Number.isFinite(opts.w) ? opts.w : (preset.defaultW || 240),
+      h: Number.isFinite(opts.h) ? opts.h : (preset.defaultH || 120),
+      rotate: 0,
+      opacity: 1,
+      points: preset.points.map((p) => ({ ...p })),
+      closed: preset.closed !== false,
+      smooth: Boolean(preset.smooth),
+      arrowStart: Boolean(preset.arrowStart),
+      arrowEnd: Boolean(preset.arrowEnd),
+      strokeDash: '',
+      bg: isOpen ? 'transparent' : (opts.bg || preset.defaultBg || theme.primary || '#2563eb'),
+      borderColor: isOpen ? (opts.borderColor || preset.defaultBg || theme.accent || '#2563eb') : (opts.borderColor || '#1e3a5f'),
+      borderWidth: isOpen ? (Number.isFinite(opts.borderWidth) ? opts.borderWidth : 4) : (Number.isFinite(opts.borderWidth) ? opts.borderWidth : 0),
+      color: opts.color || preset.defaultColor || '#ffffff',
+      text: opts.text !== undefined ? opts.text : (preset.defaultText ?? ''),
+      fontFamily: "'Pretendard','Malgun Gothic',sans-serif",
+      fontSize: Number.isFinite(opts.fontSize) ? opts.fontSize : 19,
+      bold: true,
+      align: 'center',
+      valign: 'middle',
+    };
+    sl.freeItems.push(item);
+    state.selectedTarget = { kind: 'free', id: item.id };
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
+    saveState();
+    renderAll();
+    toast(`'${preset.name}' 도형이 추가되었습니다. [✦ 점 편집]으로 자유롭게 변형할 수 있습니다.`);
+  }
+
+  function convertSelectedToShape(shapeId) {
+    const it = getSelectedFree();
+    if (!it) { addShapePreset(shapeId); return; }
+    const preset = C().getShapePreset(shapeId);
+    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const isOpen = preset.closed === false;
+    pushUndo();
+    it.type = 'shape';
+    it.shapePreset = preset.id;
+    it.points = preset.points.map((p) => ({ ...p }));
+    it.closed = preset.closed !== false;
+    it.smooth = Boolean(preset.smooth);
+    it.arrowStart = Boolean(preset.arrowStart);
+    it.arrowEnd = Boolean(preset.arrowEnd);
+    if (isOpen) {
+      it.borderWidth = Math.max(3, Number(it.borderWidth) || 4);
+      it.borderColor = it.borderColor || (it.bg && it.bg !== 'transparent' ? it.bg : theme.accent);
+      it.bg = 'transparent';
+    } else if (!it.bg || it.bg === 'transparent') {
+      it.bg = preset.defaultBg || theme.primary;
+    }
+    state.activeVertexIdx = -1;
+    saveState();
+    renderAll();
+    toast(`'${preset.name}' 모양으로 변경되었습니다.`);
+  }
+
+  function ensureSelectedEditableShape() {
+    const it = getSelectedFree();
+    if (!it) return null;
+    if (it.type === 'shape' && Array.isArray(it.points) && it.points.length >= 2) return it;
+    if (!['rect', 'roundRect', 'circle', 'arrow', 'callout', 'line'].includes(it.type)) return null;
+    const conv = C().convertLegacyToShapePoints(it);
+    it.type = 'shape';
+    it.shapePreset = 'custom';
+    it.points = conv.points;
+    it.closed = conv.closed;
+    it.smooth = conv.smooth;
+    it.arrowStart = conv.arrowStart;
+    it.arrowEnd = conv.arrowEnd;
+    if (conv.closed === false) {
+      it.borderWidth = Math.max(3, Number(it.borderWidth) || 4);
+      it.borderColor = it.borderColor || it.color || '#2563eb';
+      it.bg = 'transparent';
+    }
+    return it;
+  }
+
+  function togglePointEditMode() {
+    if (state.pointEditMode) { exitPointEditMode(); return; }
+    const it = ensureSelectedEditableShape();
+    if (!it) {
+      toast('편집할 도형을 먼저 클릭하거나 [도형(36종)]으로 추가하세요.');
+      return;
+    }
+    state.pointEditMode = true;
+    state.activeVertexIdx = 0;
+    renderAll();
+    toast('점 편집 모드: 꼭짓점 드래그·+점 추가·더블클릭 곡선화 (Esc 완료)');
+  }
+
+  function exitPointEditMode() {
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
+    renderAll();
+  }
+
+  function normalizeShapeBounds(it) {
+    if (!it || !Array.isArray(it.points) || !it.points.length) return;
+    const ow = Math.max(1, Number(it.w) || 200);
+    const oh = Math.max(1, Number(it.h) || 100);
+    const ox = Number(it.x) || 0;
+    const oy = Number(it.y) || 0;
+    const abs = it.points.map((p) => ({
+      x: ox + ((Number(p.x) || 0) * ow) / 100,
+      y: oy + ((Number(p.y) || 0) * oh) / 100,
+      curve: Boolean(p.curve),
+    }));
+    const minX = Math.min(...abs.map((p) => p.x));
+    const maxX = Math.max(...abs.map((p) => p.x));
+    const minY = Math.min(...abs.map((p) => p.y));
+    const maxY = Math.max(...abs.map((p) => p.y));
+    const nw = Math.max(24, maxX - minX);
+    const nh = Math.max(24, maxY - minY);
+    it.x = Math.round(minX);
+    it.y = Math.round(minY);
+    it.w = Math.round(nw);
+    it.h = Math.round(nh);
+    it.points = abs.map((p) => ({
+      x: +(((p.x - minX) / nw) * 100).toFixed(2),
+      y: +(((p.y - minY) / nh) * 100).toFixed(2),
+      ...(p.curve ? { curve: true } : {}),
+    }));
+  }
+
+  function liveUpdateShapeSvgDom(itemEl, it) {
+    const svg = itemEl.querySelector('.ns-free-shape-svg');
+    if (!svg || !C().buildShapePathD) return;
+    const w = Math.max(20, Math.round(it.w || 220));
+    const h = Math.max(20, Math.round(it.h || 120));
+    const isClosed = it.closed !== false;
+    const isSmooth = Boolean(it.smooth);
+    const sw = isClosed ? (Number(it.borderWidth) || 0) : Math.max(3, Number(it.borderWidth) || 4);
+    const pad = Math.max(8, sw + (it.arrowStart || it.arrowEnd ? 14 : 4));
+    const d = C().buildShapePathD(it.points, w, h, isClosed, isSmooth);
+    svg.setAttribute('viewBox', `${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}`);
+    const pathEl = svg.querySelector('path');
+    if (pathEl) pathEl.setAttribute('d', d);
+    svg.querySelectorAll('polygon').forEach((pg) => pg.remove());
+    if (!isClosed && it.points.length >= 2) {
+      const stroke = it.borderColor || it.bg || '#2563eb';
+      const pxPts = it.points.map((p) => ({ x: ((Number(p.x) || 0) * w) / 100, y: ((Number(p.y) || 0) * h) / 100 }));
+      const headSize = Math.max(12, Math.min(26, sw * 3.1));
+      let heads = '';
+      if (it.arrowEnd) heads += C().buildArrowHeadSvg(pxPts[pxPts.length - 2], pxPts[pxPts.length - 1], stroke, headSize);
+      if (it.arrowStart) heads += C().buildArrowHeadSvg(pxPts[1], pxPts[0], stroke, headSize);
+      if (heads) svg.insertAdjacentHTML('beforeend', heads);
+    }
+    const n = it.points.length;
+    itemEl.querySelectorAll('.ns-pt-vertex').forEach((vEl) => {
+      const vi = Number(vEl.dataset.ptIdx);
+      const pt = it.points[vi];
+      if (pt) { vEl.style.left = `${pt.x}%`; vEl.style.top = `${pt.y}%`; }
+    });
+    itemEl.querySelectorAll('.ns-pt-mid').forEach((mEl) => {
+      const ei = Number(mEl.dataset.edgeIdx);
+      const a = it.points[ei];
+      const b = it.points[(ei + 1) % n];
+      if (a && b) {
+        mEl.style.left = `${((Number(a.x) + Number(b.x)) / 2).toFixed(2)}%`;
+        mEl.style.top = `${((Number(a.y) + Number(b.y)) / 2).toFixed(2)}%`;
+      }
+    });
+  }
+
+  function startVertexDrag(e, it, vIdx, itemEl, skipPushUndo = false) {
+    if (!Array.isArray(it.points) || !it.points[vIdx]) return;
+    if (!skipPushUndo) pushUndo();
+    state.isPointerDragging = true;
+    hideFloatTooltip();
+    const scale = Math.max(0.15, state.currentScale || 1);
+    const sx = e.clientX, sy = e.clientY;
+    const w = Math.max(20, Number(it.w) || 200);
+    const h = Math.max(20, Number(it.h) || 100);
+    const ox = Number(it.points[vIdx].x) || 0;
+    const oy = Number(it.points[vIdx].y) || 0;
+    const move = (me) => {
+      const dxPct = ((me.clientX - sx) / scale / w) * 100;
+      const dyPct = ((me.clientY - sy) / scale / h) * 100;
+      it.points[vIdx].x = +Math.max(-200, Math.min(300, ox + dxPct)).toFixed(2);
+      it.points[vIdx].y = +Math.max(-200, Math.min(300, oy + dyPct)).toFixed(2);
+      liveUpdateShapeSvgDom(itemEl, it);
+    };
+    const up = () => {
+      state.isPointerDragging = false;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      normalizeShapeBounds(it);
+      saveState();
+      renderAll();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  function toggleShapeSmooth() {
+    const it = ensureSelectedEditableShape();
+    if (!it) return;
+    pushUndo();
+    it.smooth = !it.smooth;
+    saveState();
+    renderAll();
+  }
+
+  function toggleShapeClosed() {
+    const it = ensureSelectedEditableShape();
+    if (!it) return;
+    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    pushUndo();
+    it.closed = it.closed === false;
+    if (it.closed === false) {
+      it.borderWidth = Math.max(3, Number(it.borderWidth) || 4);
+      it.borderColor = it.borderColor || (it.bg && it.bg !== 'transparent' ? it.bg : theme.accent);
+      it.bg = 'transparent';
+    } else if (!it.bg || it.bg === 'transparent') {
+      it.bg = theme.primary || '#2563eb';
+    }
+    saveState();
+    renderAll();
+  }
+
+  function toggleVertexCurve() {
+    const it = getSelectedFree();
+    if (!it || it.type !== 'shape' || state.activeVertexIdx < 0 || !it.points[state.activeVertexIdx]) return;
+    pushUndo();
+    it.points[state.activeVertexIdx].curve = !it.points[state.activeVertexIdx].curve;
+    saveState();
+    renderAll();
+  }
+
+  function deleteSelectedVertex() {
+    const it = getSelectedFree();
+    if (!it || it.type !== 'shape' || state.activeVertexIdx < 0) return;
+    const minPts = it.closed === false ? 2 : 3;
+    if (it.points.length <= minPts) {
+      toast(`최소 ${minPts}개의 꼭짓점이 필요합니다.`);
+      return;
+    }
+    pushUndo();
+    it.points.splice(state.activeVertexIdx, 1);
+    state.activeVertexIdx = Math.max(0, Math.min(it.points.length - 1, state.activeVertexIdx));
+    normalizeShapeBounds(it);
+    saveState();
+    renderAll();
+  }
+
+  function flipSelectedShape(axis) {
+    const it = ensureSelectedEditableShape();
+    if (!it) return;
+    pushUndo();
+    it.points = it.points.map((p) => ({
+      ...p,
+      x: axis === 'h' ? +(100 - (Number(p.x) || 0)).toFixed(2) : p.x,
+      y: axis === 'v' ? +(100 - (Number(p.y) || 0)).toFixed(2) : p.y,
+    }));
+    saveState();
+    renderAll();
+  }
+
+  function setShapeDash(val) {
+    const it = ensureSelectedEditableShape();
+    if (!it) return;
+    pushUndo();
+    it.strokeDash = String(val || '');
+    if (it.strokeDash && (!it.borderWidth || it.borderWidth <= 0)) it.borderWidth = 3;
+    saveState();
+    renderAll();
+  }
+
+  function toggleShapeArrow(end) {
+    const it = getSelectedFree();
+    if (!it || it.type !== 'shape') return;
+    pushUndo();
+    if (end === 'start') it.arrowStart = !it.arrowStart;
+    else it.arrowEnd = !it.arrowEnd;
+    saveState();
+    renderAll();
+  }
+
+  /* ==================== DIRECT ON-CANVAS POLYGON & FREEHAND DRAWING ==================== */
+  function simplifyPoints(pts, tol = 10) {
+    if (pts.length <= 2) return pts;
+    const first = pts[0], last = pts[pts.length - 1];
+    const dx = last.x - first.x, dy = last.y - first.y;
+    const lenSq = dx * dx + dy * dy;
+    let maxDist = -1, idx = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      let d;
+      if (lenSq < 0.0001) {
+        d = Math.hypot(pts[i].x - first.x, pts[i].y - first.y);
+      } else {
+        const t = Math.max(0, Math.min(1, ((pts[i].x - first.x) * dx + (pts[i].y - first.y) * dy) / lenSq));
+        d = Math.hypot(pts[i].x - (first.x + t * dx), pts[i].y - (first.y + t * dy));
+      }
+      if (d > maxDist) { maxDist = d; idx = i; }
+    }
+    if (maxDist > tol) {
+      const left = simplifyPoints(pts.slice(0, idx + 1), tol);
+      const right = simplifyPoints(pts.slice(idx), tol);
+      return left.slice(0, -1).concat(right);
+    }
+    return [first, last];
+  }
+
+  function createShapeFromSlidePoints(absPts, closed, smooth) {
+    const sl = currentSlide();
+    if (!sl || absPts.length < 2) return;
+    if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
+    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const minX = Math.min(...absPts.map((p) => p.x));
+    const maxX = Math.max(...absPts.map((p) => p.x));
+    const minY = Math.min(...absPts.map((p) => p.y));
+    const maxY = Math.max(...absPts.map((p) => p.y));
+    const w = Math.max(24, maxX - minX);
+    const h = Math.max(24, maxY - minY);
+    const normPts = absPts.map((p) => ({
+      x: +(((p.x - minX) / w) * 100).toFixed(2),
+      y: +(((p.y - minY) / h) * 100).toFixed(2),
+    }));
+    pushUndo();
+    const item = {
+      id: uid('sh'),
+      type: 'shape',
+      shapePreset: 'custom',
+      x: Math.round(minX),
+      y: Math.round(minY),
+      w: Math.round(w),
+      h: Math.round(h),
+      rotate: 0,
+      opacity: 1,
+      points: normPts,
+      closed: Boolean(closed),
+      smooth: Boolean(smooth),
+      arrowStart: false,
+      arrowEnd: false,
+      strokeDash: '',
+      bg: closed ? (theme.accent || '#4f46e5') : 'transparent',
+      borderColor: theme.primary || '#1e3a5f',
+      borderWidth: closed ? 0 : 4,
+      color: '#ffffff',
+      text: '',
+      fontFamily: "'Pretendard','Malgun Gothic',sans-serif",
+      fontSize: 19,
+      bold: true,
+      align: 'center',
+      valign: 'middle',
+    };
+    sl.freeItems.push(item);
+    state.drawMode = null;
+    state.drawPoints = [];
+    state.selectedTarget = { kind: 'free', id: item.id };
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
+    saveState();
+    renderAll();
+    toast('자유 도형이 생성되었습니다. [✦ 점 편집]으로 미세 조정할 수 있습니다.');
+  }
+
+  function startDrawShapeMode(mode = 'polygon') {
+    if (!state.initialized) init();
+    hideFloatTooltip();
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
+    state.drawMode = mode === 'freehand' ? 'freehand' : 'polygon';
+    state.drawPoints = [];
+    renderAll();
+    toast(state.drawMode === 'freehand' ? '마우스를 끌어 자유 곡선을 그려보세요.' : '슬라이드를 클릭해 꼭짓점을 찍고 [완료] 또는 더블클릭하세요.');
+  }
+
+  function finishDrawShapeMode() {
+    if (state.drawMode === 'polygon') {
+      if (state.drawPoints.length < 3) {
+        toast('다각형을 만들려면 최소 3개 이상의 점을 찍어주세요.');
+        return;
+      }
+      createShapeFromSlidePoints(state.drawPoints.slice(), true, false);
+    } else if (state.drawMode === 'freehand') {
+      cancelDrawShapeMode();
+    }
+  }
+
+  function cancelDrawShapeMode() {
+    state.drawMode = null;
+    state.drawPoints = [];
+    renderAll();
+  }
+
+  function mountDrawOverlay(slideEl) {
+    slideEl.querySelector('.ns-draw-overlay')?.remove();
+    slideEl.querySelector('.ns-draw-banner')?.remove();
+    const banner = document.createElement('div');
+    banner.className = 'ns-draw-banner';
+    const isPoly = state.drawMode === 'polygon';
+    banner.innerHTML = isPoly
+      ? `<span>자유 다각형: 클릭으로 꼭짓점 추가 (시작점 클릭·더블클릭 완료)</span><button type="button" class="primary" onclick="NewtHtmlSlides.finishDrawShapeMode()">완료</button><button type="button" onclick="NewtHtmlSlides.cancelDrawShapeMode()">취소</button>`
+      : `<span>자유 곡선: 캔버스 위를 드래그하면 매끄러운 도형으로 변환됩니다</span><button type="button" onclick="NewtHtmlSlides.cancelDrawShapeMode()">취소</button>`;
+    slideEl.appendChild(banner);
+
+    const ov = document.createElement('div');
+    ov.className = 'ns-draw-overlay';
+    ov.innerHTML = `<svg viewBox="0 0 1280 720" aria-hidden="true"></svg>`;
+    const svg = ov.querySelector('svg');
+    const toSlidePt = (ev) => {
+      const rect = ov.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1280, ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 1280)),
+        y: Math.max(0, Math.min(720, ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 720)),
+      };
+    };
+    const renderPreview = (cursorPt = null) => {
+      const pts = state.drawPoints;
+      if (!pts.length) { svg.innerHTML = ''; return; }
+      const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
+        + (isPoly && cursorPt ? ` L ${cursorPt.x.toFixed(1)} ${cursorPt.y.toFixed(1)}` : '');
+      const dots = isPoly ? pts.map((p, i) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${i === 0 ? 8 : 5}" fill="${i === 0 ? '#4f46e5' : '#fff'}" stroke="#4f46e5" stroke-width="2.5"/>`).join('') : '';
+      svg.innerHTML = `<path d="${d}" fill="${isPoly && pts.length >= 3 ? 'rgba(79,70,229,0.14)' : 'none'}" stroke="#4f46e5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+    };
+
+    if (isPoly) {
+      ov.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        const pt = toSlidePt(e);
+        if (state.drawPoints.length >= 3) {
+          const p0 = state.drawPoints[0];
+          if (Math.hypot(pt.x - p0.x, pt.y - p0.y) < 18) {
+            finishDrawShapeMode();
+            return;
+          }
+        }
+        state.drawPoints.push(pt);
+        renderPreview(pt);
+      });
+      ov.addEventListener('mousemove', (e) => renderPreview(toSlidePt(e)));
+      ov.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        if (state.drawPoints.length >= 3) finishDrawShapeMode();
+      });
+    } else {
+      let drawing = false;
+      ov.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        drawing = true;
+        state.drawPoints = [toSlidePt(e)];
+        renderPreview();
+      });
+      ov.addEventListener('mousemove', (e) => {
+        if (!drawing) return;
+        const pt = toSlidePt(e);
+        const last = state.drawPoints[state.drawPoints.length - 1];
+        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
+          state.drawPoints.push(pt);
+          renderPreview();
+        }
+      });
+      const finishStroke = () => {
+        if (!drawing) return;
+        drawing = false;
+        const raw = state.drawPoints.slice();
+        if (raw.length < 3) { state.drawPoints = []; renderPreview(); return; }
+        const closed = Math.hypot(raw[0].x - raw[raw.length - 1].x, raw[0].y - raw[raw.length - 1].y) < 48;
+        const simp = simplifyPoints(closed ? raw.slice(0, -1) : raw, 10);
+        if (simp.length < (closed ? 3 : 2)) { state.drawPoints = []; renderPreview(); return; }
+        createShapeFromSlidePoints(simp, closed, true);
+      };
+      ov.addEventListener('mouseup', finishStroke);
+      ov.addEventListener('mouseleave', finishStroke);
+    }
+    slideEl.appendChild(ov);
   }
 
   function resetSelectedBindStyle() {
@@ -1787,6 +2460,8 @@
 
   function clearSelection() {
     state.selectedTarget = null;
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
     renderAll();
   }
 
@@ -2186,6 +2861,11 @@
     updateFreeProp, updateFreeChartCsv, reorderSelectedFree, alignSelectedFree,
     copySelectedFree, cutSelectedFree, pasteFreeItem, duplicateSelectedFree, deleteSelectedFree,
     resetSelectedBindStyle, clearSelection,
+    openShapeGallery, addShapePreset, convertSelectedToShape,
+    togglePointEditMode, exitPointEditMode, toggleShapeSmooth, toggleShapeClosed,
+    toggleVertexCurve, deleteSelectedVertex, flipSelectedShape, setShapeDash, toggleShapeArrow,
+    startDrawShapeMode, finishDrawShapeMode, cancelDrawShapeMode,
+    _setShapeCat, _pickShape,
     getTooltipConfig, updateTooltipConfig, toggleTooltipsEnabled, toggleTooltipBadge,
     setSelectedTooltip, clearSelectedTooltip, openTooltipEditor, openTooltipSettings,
     saveTooltipModal, openTooltipManager, jumpToTooltip, deleteTooltipAt, hideFloatTooltip,
@@ -2201,6 +2881,9 @@
       currentType: currentSlide()?.type || '',
       freeCount: (currentSlide()?.freeItems || []).length,
       selectedTarget: state.selectedTarget,
+      pointEditMode: state.pointEditMode,
+      drawMode: state.drawMode,
+      shapePresetCount: (C().SHAPE_PRESETS || []).length,
       tooltipConfig: getTooltipConfig(),
       tooltipCount: collectDeckTooltips().length,
     }),

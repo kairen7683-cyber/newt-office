@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>NewtSlides — HTML 프레젠테이션 스튜디오</title>
-  <link rel="stylesheet" href="html-slides.css?v=20270101v28" />
+  <link rel="stylesheet" href="html-slides.css?v=20270101v29" />
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Malgun Gothic', sans-serif; }
     .standalone-bar { height: 44px; background: #4f46e5; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; flex-shrink: 0; }
@@ -39,8 +39,10 @@
       <div class="hs-sa-dropdown">
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openLayoutPicker('add');">＋ 새 슬라이드 (30종)</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('text');">T 텍스트 상자</button>
-        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('roundRect');">▢ 도형 상자</button>
-        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('arrow');">➔ 화살표</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openShapeGallery('add');">🔷 도형 갤러리 (36종)</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.startDrawShapeMode('polygon');">✏️ 자유 다각형 그리기</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.startDrawShapeMode('freehand');">〰️ 자유 곡선 그리기</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.togglePointEditMode();">✦ 선택 도형 점 편집</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'});">📊 자유 그래프</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('pin');">ⓘ 주석 핀</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('image');">🖼 그림 삽입</button>
@@ -94,9 +96,9 @@
       r.readAsText(f);
     });
   </script>
-  <script src="html-slides-catalog.js?v=20270101v28"></script>
-  <script src="html-slides-renderer.js?v=20270101v28"></script>
-  <script src="html-slides.js?v=20270101v28b"></script>
+  <script src="html-slides-catalog.js?v=20270101v29"></script>
+  <script src="html-slides-renderer.js?v=20270101v29"></script>
+  <script src="html-slides.js?v=20270101v29"></script>
   <script>window.addEventListener('DOMContentLoaded', () => window.NewtHtmlSlides.init());</script>
 </body>
 </html>

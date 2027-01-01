@@ -11,11 +11,11 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=20270101v28" />
-  <link rel="stylesheet" href="mobile.css?v=20270101v28" />
-  <link rel="stylesheet" href="draft-planner.css?v=20270101v28" />
-  <link rel="stylesheet" href="pdf-studio.css?v=20270101v28" />
-  <link rel="stylesheet" href="html-slides.css?v=20270101v28" />
+  <link rel="stylesheet" href="style.css?v=20270101v29" />
+  <link rel="stylesheet" href="mobile.css?v=20270101v29" />
+  <link rel="stylesheet" href="draft-planner.css?v=20270101v29" />
+  <link rel="stylesheet" href="pdf-studio.css?v=20270101v29" />
+  <link rel="stylesheet" href="html-slides.css?v=20270101v29" />
 </head>
 <body class="theme-excel">
 
@@ -1631,11 +1631,11 @@
             <div class="r-controls-col">
               <div class="r-row">
                 <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('text')" title="텍스트 상자 추가"><b>T</b></button>
-                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('rect')" title="사각형 도형">▭</button>
-                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('circle')" title="원 / 타원">◯</button>
-                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')" title="화살표">➔</button>
-                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('line')" title="직선">―</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.openShapeGallery('add')" title="도형 갤러리 (36종)">🔷</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addShapePreset('arrow_right')" title="블록 화살표">➔</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.startDrawShapeMode('polygon')" title="자유 다각형 그리기">✏️</button>
                 <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})" title="자유 그래프">📊</button>
+                <button class="r-wide-btn" onclick="NewtHtmlSlides.togglePointEditMode()" title="선택한 도형의 꼭짓점을 끌어 자유롭게 모양 변형">점 편집</button>
               </div>
               <div class="r-row">
                 <label class="r-color-btn" title="테두리 색"><span class="r-color-glyph">▢</span><input type="color" value="#4f46e5" onchange="NewtHtmlSlides.updateFreeProp('borderColor', this.value); NewtHtmlSlides.updateFreeProp('borderWidth', 2)"/></label>
@@ -1661,12 +1661,11 @@
           <div class="r-group">
             <div class="r-controls">
               <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('text')"><span class="r-big-icon">T</span><span>텍스트 상자</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('rect')"><span class="r-big-icon">▭</span><span>사각형</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('roundRect')"><span class="r-big-icon">▢</span><span>둥근 사각</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('circle')"><span class="r-big-icon">◯</span><span>원 / 배지</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')"><span class="r-big-icon">➔</span><span>화살표</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('line')"><span class="r-big-icon">―</span><span>직선</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('callout')"><span class="r-big-icon">💬</span><span>말풍선</span></button>
+              <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.openShapeGallery('add')" title="36종 프리젠테이션 벡터 도형 선택"><span class="r-big-icon">🔷</span><span>도형(36종)</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addShapePreset('arrow_right')"><span class="r-big-icon">➔</span><span>화살표</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startDrawShapeMode('polygon')" title="캔버스를 클릭해 자유 다각형 그리기"><span class="r-big-icon">✏️</span><span>자유 다각형</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startDrawShapeMode('freehand')" title="드래그해 자유 곡선 도형 그리기"><span class="r-big-icon">〰️</span><span>자유 곡선</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.togglePointEditMode()" title="선택한 도형의 꼭짓점 편집 · 자유 변형"><span class="r-big-icon">✦</span><span>점 편집</span></button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('pin')"><span class="r-big-icon">ⓘ</span><span>주석 핀</span></button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('image')"><span class="r-big-icon">🖼️</span><span>그림 삽입</span></button>
             </div>
@@ -2115,15 +2114,15 @@
   <div id="officeMobileSuiteRoot"></div>
 
   <!-- Main Instant App Script -->
-  <script src="xlsx-style.js?v=20270101v28"></script>
-  <script src="docx-style.js?v=20270101v28"></script>
-  <script src="app.js?v=20270101v28"></script>
-  <script src="draft-planner.js?v=20270101v28"></script>
-  <script src="pdf-studio.js?v=20270101v28"></script>
-  <script src="html-slides-catalog.js?v=20270101v28"></script>
-  <script src="html-slides-renderer.js?v=20270101v28"></script>
-  <script src="html-slides.js?v=20270101v28b"></script>
-  <script src="office-ai.js?v=20270101v28"></script>
+  <script src="xlsx-style.js?v=20270101v29"></script>
+  <script src="docx-style.js?v=20270101v29"></script>
+  <script src="app.js?v=20270101v29"></script>
+  <script src="draft-planner.js?v=20270101v29"></script>
+  <script src="pdf-studio.js?v=20270101v29"></script>
+  <script src="html-slides-catalog.js?v=20270101v29"></script>
+  <script src="html-slides-renderer.js?v=20270101v29"></script>
+  <script src="html-slides.js?v=20270101v29"></script>
+  <script src="office-ai.js?v=20270101v29"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>

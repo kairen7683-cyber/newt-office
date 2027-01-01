@@ -89,7 +89,52 @@
     return `<svg viewBox="0 0 100 60" preserveAspectRatio="none" class="ns-free-arrow-svg"><polygon points="0,18 65,18 65,4 100,30 65,56 65,42 0,42" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${sw}"/></svg>`;
   }
 
-  function renderFreeItemsHtml(slide, theme, editable, selectedFreeId) {
+  function renderVectorShapeSvg(it, theme) {
+    const C = root.NewtHtmlSlidesCatalog;
+    const pts = Array.isArray(it.points) && it.points.length ? it.points : (C ? C.SHAPE_PRESETS[0].points : []);
+    const w = Math.max(20, Math.round(it.w || 220));
+    const h = Math.max(20, Math.round(it.h || 120));
+    const isClosed = it.closed !== false;
+    const isSmooth = Boolean(it.smooth);
+    const sw = isClosed ? (Number(it.borderWidth) || 0) : Math.max(3, Number(it.borderWidth) || 4);
+    const pad = Math.max(8, sw + (it.arrowStart || it.arrowEnd ? 14 : 4));
+    const d = C ? C.buildShapePathD(pts, w, h, isClosed, isSmooth) : '';
+    const fill = isClosed ? (it.bg || theme.primary || '#2563eb') : 'none';
+    const stroke = isClosed
+      ? (sw > 0 ? (it.borderColor || '#1e3a5f') : 'none')
+      : (it.borderColor || it.bg || theme.accent || '#2563eb');
+    const dashAttr = it.strokeDash ? ` stroke-dasharray="${esc(it.strokeDash)}"` : '';
+    let heads = '';
+    if (!isClosed && C && pts.length >= 2) {
+      const pxPts = pts.map((p) => ({ x: ((Number(p.x) || 0) * w) / 100, y: ((Number(p.y) || 0) * h) / 100 }));
+      const headSize = Math.max(12, Math.min(26, sw * 3.1));
+      if (it.arrowEnd) heads += C.buildArrowHeadSvg(pxPts[pxPts.length - 2], pxPts[pxPts.length - 1], stroke, headSize);
+      if (it.arrowStart) heads += C.buildArrowHeadSvg(pxPts[1], pxPts[0], stroke, headSize);
+    }
+    return `<svg class="ns-free-shape-svg" viewBox="${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}" overflow="visible" aria-hidden="true"><path d="${d}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"${dashAttr}/>${heads}</svg>`;
+  }
+
+  function renderPointEditOverlay(it, activeVertexIdx) {
+    const pts = Array.isArray(it.points) ? it.points : [];
+    const isClosed = it.closed !== false;
+    const n = pts.length;
+    const segCount = isClosed ? n : Math.max(0, n - 1);
+    const vertices = pts.map((p, i) => {
+      const cls = `ns-pt-vertex${(p.curve || it.smooth) ? ' curved' : ''}${activeVertexIdx === i ? ' active' : ''}`;
+      return `<div class="${cls}" data-pt-idx="${i}" style="left:${Number(p.x) || 0}%;top:${Number(p.y) || 0}%;" title="드래그: 이동 · 더블클릭: 곡선/각짐 · 우클릭: 삭제"></div>`;
+    }).join('');
+    const mids = [];
+    for (let i = 0; i < segCount; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      const mx = (((Number(a.x) || 0) + (Number(b.x) || 0)) / 2).toFixed(2);
+      const my = (((Number(a.y) || 0) + (Number(b.y) || 0)) / 2).toFixed(2);
+      mids.push(`<div class="ns-pt-mid" data-edge-idx="${i}" style="left:${mx}%;top:${my}%;" title="클릭/드래그하여 꼭짓점 추가">+</div>`);
+    }
+    return `<div class="ns-pt-overlay">${mids.join('')}${vertices}</div>`;
+  }
+
+  function renderFreeItemsHtml(slide, theme, editable, selectedFreeId, pointEditState = null) {
     const items = Array.isArray(slide.freeItems) ? slide.freeItems : [];
     if (!items.length) return '';
     const C = root.NewtHtmlSlidesCatalog;
@@ -99,7 +144,8 @@
 
     const inner = items.map((it, idx) => {
       const isSel = editable && it.id === selectedFreeId;
-      const isLineOrArrow = it.type === 'line' || it.type === 'arrow';
+      const isPointEdit = isSel && it.type === 'shape' && pointEditState && pointEditState.itemId === it.id;
+      const isVector = it.type === 'line' || it.type === 'arrow' || it.type === 'shape';
       const decos = [];
       if (it.underline) decos.push('underline');
       if (it.strike) decos.push('line-through');
@@ -111,7 +157,7 @@
         `z-index:${20 + idx}`,
         `opacity:${typeof it.opacity === 'number' ? it.opacity : 1}`,
         it.rotate ? `transform:rotate(${it.rotate}deg)` : '',
-        !isLineOrArrow ? `background:${it.bg || 'transparent'}` : 'background:transparent',
+        !isVector ? `background:${it.bg || 'transparent'}` : 'background:transparent',
         `color:${it.color || (slide.variant === 'inverted' ? theme.invText : theme.text)}`,
         `font-family:${it.fontFamily || "'Pretendard','Malgun Gothic',sans-serif"}`,
         `font-size:${it.fontSize || 20}px`,
@@ -119,14 +165,17 @@
         `font-style:${it.italic ? 'italic' : 'normal'}`,
         decos.length ? `text-decoration:${decos.join(' ')}` : '',
         `text-align:${it.align || 'left'}`,
-        (!isLineOrArrow && it.borderWidth && it.borderWidth > 0) ? `border:${it.borderWidth}px solid ${it.borderColor || '#64748b'}` : '',
-        it.type === 'circle' || it.type === 'pin' ? 'border-radius:50%' : (typeof it.borderRadius === 'number' ? `border-radius:${it.borderRadius}px` : ''),
+        (!isVector && it.borderWidth && it.borderWidth > 0) ? `border:${it.borderWidth}px solid ${it.borderColor || '#64748b'}` : '',
+        it.type === 'circle' || it.type === 'pin' ? 'border-radius:50%' : (it.type === 'shape' ? '' : (typeof it.borderRadius === 'number' ? `border-radius:${it.borderRadius}px` : '')),
       ].filter(Boolean).join(';');
 
       const vJustify = it.valign === 'middle' ? 'center' : (it.valign === 'bottom' ? 'flex-end' : 'flex-start');
       let body = '';
       if (it.type === 'pin') {
         body = `<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="justify-content:center;padding:0;line-height:1;">${esc(it.text || 'i')}</div>`;
+      } else if (it.type === 'shape') {
+        const showTxt = it.closed !== false || (it.text && String(it.text).trim());
+        body = `${renderVectorShapeSvg(it, theme)}${showTxt ? `<div class="ns-free-text"${editable && !isPointEdit ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="position:relative;z-index:2;justify-content:${vJustify};text-align:${esc(it.align || 'center')};">${esc(it.text || '')}</div>` : ''}`;
       } else if (it.type === 'arrow') {
         body = `${freeArrowSvg(it)}<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="position:relative;z-index:2;justify-content:center;text-align:${esc(it.align || 'center')};">${esc(it.text || '')}</div>`;
       } else if (it.type === 'line') {
@@ -150,7 +199,8 @@
       }
 
       const tipPart = tooltipAttrs(it.tooltip);
-      return `<div class="ns-free-item ns-free-${esc(it.type)}${isSel ? ' selected' : ''}" data-free-id="${esc(it.id)}" style="${esc(baseStyle)}"${tipPart}>${body}${isSel ? handlesHtml : ''}</div>`;
+      const overlay = isPointEdit ? renderPointEditOverlay(it, pointEditState.activeVertexIdx) : (isSel ? handlesHtml : '');
+      return `<div class="ns-free-item ns-free-${esc(it.type)}${isSel ? ' selected' : ''}${isPointEdit ? ' point-edit' : ''}" data-free-id="${esc(it.id)}" style="${esc(baseStyle)}"${tipPart}>${body}${overlay}</div>`;
     }).join('');
 
     return `<div class="ns-free-layer">${inner}</div>`;
@@ -678,7 +728,7 @@
     return headerHtml(slide, editable);
   }
 
-  function renderSlideHtml(slide, deckMeta, idx, total, editable = false, selectedFreeId = null) {
+  function renderSlideHtml(slide, deckMeta, idx, total, editable = false, selectedFreeId = null, pointEditState = null) {
     const C = root.NewtHtmlSlidesCatalog;
     const theme = (C && C.THEMES[deckMeta?.theme]) || (C && C.THEMES.navy) || {};
     const isInv = slide.variant === 'inverted';
@@ -693,7 +743,7 @@
     } finally {
       _curRenderSlide = null;
     }
-    const freeHtml = renderFreeItemsHtml(slide, theme, editable, selectedFreeId);
+    const freeHtml = renderFreeItemsHtml(slide, theme, editable, selectedFreeId, pointEditState);
     const tcfg = getTooltipConfig(deckMeta);
     const tipMaxW = Math.max(180, Math.min(520, Number(tcfg.maxWidth) || 320));
     const tipAttrs = `data-tip-enabled="${tcfg.enabled ? '1' : '0'}" data-tip-badge="${tcfg.enabled && tcfg.showBadge ? '1' : '0'}" data-tip-style="${esc(tcfg.style)}" data-tip-pos="${esc(tcfg.position)}" data-tip-maxw="${tipMaxW}"`;
@@ -909,6 +959,8 @@
 .ns-faq-a{font-size:16.5px;color:var(--ns-muted);padding-left:42px;line-height:1.52;}
 .ns-inverted .ns-faq-a{color:var(--ns-inv-muted);}
 .ns-free-pin{border-radius:50%;box-shadow:0 4px 14px rgba(37,99,235,.35),0 0 0 4px rgba(37,99,235,.16);cursor:help;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-style:italic;}
+.ns-free-shape{overflow:visible;}
+.ns-free-shape-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1;}
 .ns-slide[data-tip-badge="1"] [data-has-tip="1"]:not(.ns-free-item){border-bottom:2px dotted var(--ns-accent);cursor:help;}
 .ns-slide[data-tip-badge="1"] .ns-free-item[data-has-tip="1"]:not(.ns-free-pin){cursor:help;}
 .ns-slide[data-tip-badge="1"] .ns-free-item[data-has-tip="1"]:not(.ns-free-pin)::before{content:"i";position:absolute;top:-8px;right:-8px;width:18px;height:18px;border-radius:50%;background:#2563eb;color:#fff;font-size:11px;font-weight:900;font-style:italic;font-family:Georgia,serif;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,23,42,.28);pointer-events:none;z-index:35;}

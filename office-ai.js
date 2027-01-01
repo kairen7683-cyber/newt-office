@@ -2457,8 +2457,9 @@
         el('div', { className: 'fmt-section-title', textContent: '자유 개체 추가 · 서식' }),
         el('div', { className: 'fmt-grid' }, [
           makeFmtBtn('type', '텍스트 상자', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('text'); }),
-          makeFmtBtn('box', '도형', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('roundRect'); }),
-          makeFmtBtn('arrowRight', '화살표', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('arrow'); }),
+          makeFmtBtn('box', '도형 (36종)', () => { closeModal(); window.NewtHtmlSlides?.openShapeGallery('add'); }),
+          makeFmtBtn('arrowRight', '자유 다각형', () => { closeModal(); window.NewtHtmlSlides?.startDrawShapeMode('polygon'); }),
+          makeFmtBtn('sliders', '점 편집', () => { closeModal(); window.NewtHtmlSlides?.togglePointEditMode(); }),
           makeFmtBtn('barChart', '그래프', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('chart', { chartType: 'bar' }); }),
           makeFmtBtn(null, '주석 핀(ⓘ)', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('pin'); }),
           makeFmtBtn('sparkles', '주석 편집', () => { closeModal(); window.NewtHtmlSlides?.openTooltipEditor(); }),
@@ -2889,7 +2890,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v28';
+        const key = 'newtoffice_sw_reloaded_v29';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
