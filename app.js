@@ -262,10 +262,14 @@ function switchOfficeMode(mode) {
     extEl.textContent = '.html';
     dlLabel.textContent = '.html 저장';
     layoutTabLabel.textContent = '테마 디자인';
-    specialTabLabel.textContent = '발표 및 변환';
+    specialTabLabel.textContent = '발표 · 보기';
     if (window.NewtHtmlSlides && typeof window.NewtHtmlSlides.onEnterMode === 'function') {
       window.NewtHtmlSlides.onEnterMode();
     }
+  }
+
+  if (mode !== 'slides' && activeRibbonTab === 'tools') {
+    activeRibbonTab = 'home';
   }
 
   // Ensure current ribbon tab panel is shown

@@ -1,8 +1,22 @@
-/* NewtOffice Modular HTML Presentation Studio — Pure Slide Renderer & Standalone Exporter (v26)
+/* NewtOffice Modular HTML Presentation Studio — Pure Slide Renderer & Standalone Exporter (v28)
  * Generates identical 16:9 HTML slides inside the live editor AND offline single-file .html exports.
+ * Supports user-configurable mouse-hover annotation tooltips & draggable ⓘ annotation pins.
  */
 (function (root) {
   'use strict';
+
+  const DEFAULT_TOOLTIP_CONFIG = {
+    enabled: true,
+    showBadge: true,
+    style: 'dark',       // 'dark' | 'light' | 'accent'
+    position: 'auto',    // 'auto' | 'top' | 'bottom'
+    maxWidth: 320,
+    editorPreview: true,
+  };
+
+  function getTooltipConfig(deck) {
+    return Object.assign({}, DEFAULT_TOOLTIP_CONFIG, (deck && deck.tooltipConfig) || {});
+  }
 
   function esc(str) {
     return String(str ?? '')
@@ -10,6 +24,23 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function normalizeTip(tip) {
+    if (!tip) return null;
+    if (typeof tip === 'string') {
+      const b = tip.trim();
+      return b ? { title: '', body: b } : null;
+    }
+    const title = String(tip.title || '').trim();
+    const body = String(tip.body || '').trim();
+    return (title || body) ? { title, body } : null;
+  }
+
+  function tooltipAttrs(tip) {
+    const n = normalizeTip(tip);
+    if (!n) return '';
+    return ` data-has-tip="1" data-tip-title="${esc(n.title)}" data-tip-body="${esc(n.body)}"`;
   }
 
   function themeVarsStyle(theme) {
@@ -44,9 +75,11 @@
   }
 
   function bindAttr(path, editable) {
-    const stCss = _curRenderSlide?.elStyles?.[path] ? buildElStyleCss(_curRenderSlide.elStyles[path]) : '';
+    const st = _curRenderSlide?.elStyles?.[path];
+    const stCss = st ? buildElStyleCss(st) : '';
     const stylePart = stCss ? ` style="${esc(stCss)}"` : '';
-    return editable ? ` contenteditable="true" spellcheck="false" data-bind="${esc(path)}"${stylePart}` : stylePart;
+    const tipPart = tooltipAttrs(st?.tooltip);
+    return editable ? ` contenteditable="true" spellcheck="false" data-bind="${esc(path)}"${stylePart}${tipPart}` : `${stylePart}${tipPart}`;
   }
 
   function freeArrowSvg(item) {
@@ -87,12 +120,14 @@
         decos.length ? `text-decoration:${decos.join(' ')}` : '',
         `text-align:${it.align || 'left'}`,
         (!isLineOrArrow && it.borderWidth && it.borderWidth > 0) ? `border:${it.borderWidth}px solid ${it.borderColor || '#64748b'}` : '',
-        it.type === 'circle' ? 'border-radius:50%' : (typeof it.borderRadius === 'number' ? `border-radius:${it.borderRadius}px` : ''),
+        it.type === 'circle' || it.type === 'pin' ? 'border-radius:50%' : (typeof it.borderRadius === 'number' ? `border-radius:${it.borderRadius}px` : ''),
       ].filter(Boolean).join(';');
 
       const vJustify = it.valign === 'middle' ? 'center' : (it.valign === 'bottom' ? 'flex-end' : 'flex-start');
       let body = '';
-      if (it.type === 'arrow') {
+      if (it.type === 'pin') {
+        body = `<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="justify-content:center;padding:0;line-height:1;">${esc(it.text || 'i')}</div>`;
+      } else if (it.type === 'arrow') {
         body = `${freeArrowSvg(it)}<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="position:relative;z-index:2;justify-content:center;text-align:${esc(it.align || 'center')};">${esc(it.text || '')}</div>`;
       } else if (it.type === 'line') {
         body = `<div class="ns-free-line-bar" style="height:${Math.max(2, it.borderWidth || 3)}px;background:${esc(it.borderColor || it.color || theme.accent || '#334155')};"></div>`;
@@ -114,7 +149,8 @@
         body = `<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="justify-content:${vJustify};">${esc(it.text || '')}</div>`;
       }
 
-      return `<div class="ns-free-item ns-free-${esc(it.type)}${isSel ? ' selected' : ''}" data-free-id="${esc(it.id)}" style="${esc(baseStyle)}">${body}${isSel ? handlesHtml : ''}</div>`;
+      const tipPart = tooltipAttrs(it.tooltip);
+      return `<div class="ns-free-item ns-free-${esc(it.type)}${isSel ? ' selected' : ''}" data-free-id="${esc(it.id)}" style="${esc(baseStyle)}"${tipPart}>${body}${isSel ? handlesHtml : ''}</div>`;
     }).join('');
 
     return `<div class="ns-free-layer">${inner}</div>`;
@@ -658,8 +694,11 @@
       _curRenderSlide = null;
     }
     const freeHtml = renderFreeItemsHtml(slide, theme, editable, selectedFreeId);
+    const tcfg = getTooltipConfig(deckMeta);
+    const tipMaxW = Math.max(180, Math.min(520, Number(tcfg.maxWidth) || 320));
+    const tipAttrs = `data-tip-enabled="${tcfg.enabled ? '1' : '0'}" data-tip-badge="${tcfg.enabled && tcfg.showBadge ? '1' : '0'}" data-tip-style="${esc(tcfg.style)}" data-tip-pos="${esc(tcfg.position)}" data-tip-maxw="${tipMaxW}"`;
     return `
-      <section class="${cls}" style="${themeVarsStyle(theme)}${customBgCss}" data-slide-index="${idx}">
+      <section class="${cls}" style="${themeVarsStyle(theme)}${customBgCss}" data-slide-index="${idx}" ${tipAttrs}>
         <div class="ns-slide-content">${innerHtml}</div>
         ${freeHtml}
         ${showFoot ? `<div class="ns-footer"><span>${esc(deckMeta?.footer || '')}</span><span>${deckMeta?.showNumbers !== false ? `${idx + 1} / ${total}` : ''}</span></div>` : ''}
@@ -869,11 +908,24 @@
 .ns-q-badge{width:30px;height:30px;border-radius:8px;background:var(--ns-accent);color:#fff;font-size:15px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
 .ns-faq-a{font-size:16.5px;color:var(--ns-muted);padding-left:42px;line-height:1.52;}
 .ns-inverted .ns-faq-a{color:var(--ns-inv-muted);}
+.ns-free-pin{border-radius:50%;box-shadow:0 4px 14px rgba(37,99,235,.35),0 0 0 4px rgba(37,99,235,.16);cursor:help;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-style:italic;}
+.ns-slide[data-tip-badge="1"] [data-has-tip="1"]:not(.ns-free-item){border-bottom:2px dotted var(--ns-accent);cursor:help;}
+.ns-slide[data-tip-badge="1"] .ns-free-item[data-has-tip="1"]:not(.ns-free-pin){cursor:help;}
+.ns-slide[data-tip-badge="1"] .ns-free-item[data-has-tip="1"]:not(.ns-free-pin)::before{content:"i";position:absolute;top:-8px;right:-8px;width:18px;height:18px;border-radius:50%;background:#2563eb;color:#fff;font-size:11px;font-weight:900;font-style:italic;font-family:Georgia,serif;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,23,42,.28);pointer-events:none;z-index:35;}
+.ns-tooltip-float{position:fixed;z-index:10060;pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .15s ease,transform .15s ease;padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.55;max-width:320px;box-shadow:0 16px 38px rgba(15,23,42,.32);font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Noto Sans KR','Malgun Gothic',sans-serif;word-break:keep-all;}
+.ns-tooltip-float.visible{opacity:1;transform:translateY(0);}
+.ns-tooltip-float.style-dark{background:rgba(15,23,42,.95);color:#f8fafc;border:1px solid rgba(148,163,184,.28);backdrop-filter:blur(10px);}
+.ns-tooltip-float.style-light{background:rgba(255,255,255,.98);color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 16px 36px rgba(15,23,42,.18);}
+.ns-tooltip-float.style-accent{background:linear-gradient(135deg,#1e3a8a,#312e81);color:#f8fafc;border:1px solid rgba(129,140,248,.45);}
+.ns-tip-title{font-weight:800;font-size:13.5px;margin-bottom:4px;}
+.ns-tip-body{white-space:pre-wrap;opacity:.94;}
+.ns-tooltip-float.style-light .ns-tip-title{color:#1e3a5f;}
 `;
 
   function buildStandaloneHtml(deck) {
     const safeTitle = esc(deck.title || 'NewtSlides Presentation');
     const jsonSafe = JSON.stringify(deck).replace(/<\//g, '<\\/');
+    const tcfg = getTooltipConfig(deck);
     const renderedSlides = (deck.slides || [])
       .map((s, idx) => `<div class="ns-exp-slide${idx === 0 ? ' active' : ''}" data-trans="${esc(s.transition || 'fade')}" data-notes="${esc(s.notes || '')}">${renderSlideHtml(s, deck, idx, deck.slides.length, false)}</div>`)
       .join('\n');
@@ -900,6 +952,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#090d16;overflow:
 #hud{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:rgba(15,23,42,.82);backdrop-filter:blur(8px);color:#fff;padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14);z-index:60;font-size:13px;}
 #hud button{background:rgba(255,255,255,.12);color:#fff;border:none;border-radius:999px;padding:5px 11px;cursor:pointer;font-size:12.5px;font-weight:600;font-family:inherit;}
 #hud button:hover{background:rgba(255,255,255,.24);}
+#hud button.hud-off{opacity:.52;}
 #notesBox{position:fixed;bottom:68px;left:50%;transform:translateX(-50%);max-width:min(820px,92vw);background:rgba(15,23,42,.92);color:#f1f5f9;padding:12px 18px;border-radius:12px;font-size:13.5px;line-height:1.5;z-index:60;display:none;border:1px solid rgba(255,255,255,.16);}
 #notesBox.open{display:block;}
 #overview{position:fixed;inset:0;background:rgba(9,13,22,.96);z-index:80;display:none;overflow-y:auto;padding:28px;}
@@ -915,7 +968,7 @@ body.laser-on #laser{display:block;}
 @page{size:13.333in 7.5in;margin:0;}
 @media print{
   html,body{height:auto;overflow:visible;background:#fff;}
-  #hud,#progress,#notesBox,#overview,#laser{display:none!important;}
+  #hud,#progress,#notesBox,#overview,#laser,#nsTooltipFloat{display:none!important;}
   #deckStage{display:block;}
   .ns-exp-slide{display:block!important;position:relative!important;transform:none!important;page-break-after:always;break-after:page;box-shadow:none;}
 }
@@ -927,12 +980,14 @@ body.laser-on #laser{display:block;}
 <div id="notesBox"></div>
 <div id="overview"><div class="ov-grid" id="ovGrid"></div></div>
 <div id="laser"></div>
+<div id="nsTooltipFloat" class="ns-tooltip-float" role="tooltip"></div>
 <div id="hud">
   <button onclick="go(-1)">◀</button>
   <span id="counter">1 / ${(deck.slides || []).length}</span>
   <button onclick="go(1)">▶</button>
   <button onclick="toggleOverview()">목록(G)</button>
   <button onclick="toggleNotes()">노트(N)</button>
+  <button id="tipBtn" class="${tcfg.enabled ? '' : 'hud-off'}" onclick="toggleTooltips()">${tcfg.enabled ? '주석 ON(T)' : '주석 OFF(T)'}</button>
   <button onclick="toggleLaser()">레이저(L)</button>
   <button onclick="window.print()">PDF</button>
   <button onclick="toggleFs()">전체화면(F)</button>
@@ -942,6 +997,71 @@ body.laser-on #laser{display:block;}
 (function(){
   const slides = Array.from(document.querySelectorAll('.ns-exp-slide'));
   let idx = 0, tx = 0;
+  let tipsOn = ${tcfg.enabled ? 'true' : 'false'};
+  const tipBadgeCfg = ${tcfg.showBadge ? 'true' : 'false'};
+  const tipFloat = document.getElementById('nsTooltipFloat');
+  let activeTipTarget = null;
+  function hideTip(){ activeTipTarget = null; if (tipFloat) tipFloat.classList.remove('visible'); }
+  function showTip(target){
+    if (!tipsOn || !tipFloat || !target) return;
+    const sl = target.closest('.ns-slide');
+    const title = (target.dataset.tipTitle || '').trim();
+    const body = (target.dataset.tipBody || '').trim();
+    if (!title && !body) return;
+    activeTipTarget = target;
+    tipFloat.textContent = '';
+    if (title) { const td = document.createElement('div'); td.className='ns-tip-title'; td.textContent=title; tipFloat.appendChild(td); }
+    if (body) { const bd = document.createElement('div'); bd.className='ns-tip-body'; bd.textContent=body; tipFloat.appendChild(bd); }
+    const style = sl?.dataset.tipStyle || 'dark';
+    const prefPos = sl?.dataset.tipPos || 'auto';
+    const maxW = Math.max(180, Math.min(520, Number(sl?.dataset.tipMaxw) || 320));
+    tipFloat.className = 'ns-tooltip-float style-' + style;
+    tipFloat.style.maxWidth = maxW + 'px';
+    tipFloat.style.left = '-9999px'; tipFloat.style.top = '-9999px';
+    tipFloat.classList.add('visible');
+    const tr = target.getBoundingClientRect();
+    const fr = tipFloat.getBoundingClientRect();
+    const margin = 12;
+    let left = tr.left + tr.width/2 - fr.width/2;
+    left = Math.max(margin, Math.min(window.innerWidth - fr.width - margin, left));
+    let top;
+    if (prefPos === 'top') top = tr.top - fr.height - 10;
+    else if (prefPos === 'bottom') top = tr.bottom + 10;
+    else top = (tr.top - fr.height - 12 >= margin) ? (tr.top - fr.height - 10) : (tr.bottom + 10);
+    if (top < margin) top = Math.min(window.innerHeight - fr.height - margin, tr.bottom + 10);
+    if (top + fr.height > window.innerHeight - margin) top = Math.max(margin, tr.top - fr.height - 10);
+    tipFloat.style.left = Math.round(left) + 'px';
+    tipFloat.style.top = Math.round(top) + 'px';
+  }
+  window.toggleTooltips = () => {
+    tipsOn = !tipsOn;
+    document.querySelectorAll('.ns-slide').forEach(s => {
+      s.dataset.tipEnabled = tipsOn ? '1' : '0';
+      s.dataset.tipBadge = (tipsOn && tipBadgeCfg) ? '1' : '0';
+    });
+    const b = document.getElementById('tipBtn');
+    if (b) { b.textContent = tipsOn ? '주석 ON(T)' : '주석 OFF(T)'; b.classList.toggle('hud-off', !tipsOn); }
+    if (!tipsOn) hideTip();
+  };
+  const stageEl = document.getElementById('deckStage');
+  stageEl?.addEventListener('mouseover', e => {
+    const t = e.target.closest?.('[data-has-tip="1"]');
+    if (t && stageEl.contains(t)) showTip(t);
+  });
+  stageEl?.addEventListener('mouseout', e => {
+    if (!activeTipTarget) return;
+    const rel = e.relatedTarget;
+    if (!rel || !activeTipTarget.contains(rel)) {
+      const next = rel?.closest?.('[data-has-tip="1"]');
+      if (next && stageEl.contains(next)) showTip(next); else hideTip();
+    }
+  });
+  stageEl?.addEventListener('click', e => {
+    const t = e.target.closest?.('[data-has-tip="1"]');
+    if (!t) { hideTip(); return; }
+    if (activeTipTarget === t && tipFloat.classList.contains('visible')) hideTip();
+    else showTip(t);
+  });
   function fit(){
     const s = Math.min(window.innerWidth/1280, window.innerHeight/720);
     document.documentElement.style.setProperty('--fit', s);
@@ -950,9 +1070,11 @@ body.laser-on #laser{display:block;}
       const sl = th.querySelector('.ns-slide');
       if (sl) sl.style.transform = 'scale('+(th.clientWidth/1280)+')';
     });
+    hideTip();
   }
   function show(n){
     if (!slides.length) return;
+    hideTip();
     idx = Math.max(0, Math.min(slides.length-1, n));
     slides.forEach((el,i) => el.classList.toggle('active', i===idx));
     document.getElementById('counter').textContent = (idx+1)+' / '+slides.length;
@@ -987,6 +1109,7 @@ body.laser-on #laser{display:block;}
     else if (e.key==='ArrowLeft') go(-1);
     else if (e.key.toLowerCase()==='g') toggleOverview();
     else if (e.key.toLowerCase()==='n') toggleNotes();
+    else if (e.key.toLowerCase()==='t') toggleTooltips();
     else if (e.key.toLowerCase()==='l') toggleLaser();
     else if (e.key.toLowerCase()==='f') toggleFs();
     else if (e.key==='Escape') document.getElementById('overview').classList.remove('open');
@@ -1009,6 +1132,8 @@ body.laser-on #laser{display:block;}
   }
 
   root.NewtHtmlSlidesRenderer = {
+    DEFAULT_TOOLTIP_CONFIG,
+    getTooltipConfig,
     SLIDE_CORE_CSS,
     renderSlideHtml,
     buildStandaloneHtml,

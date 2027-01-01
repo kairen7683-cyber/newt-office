@@ -2460,6 +2460,9 @@
           makeFmtBtn('box', '도형', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('roundRect'); }),
           makeFmtBtn('arrowRight', '화살표', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('arrow'); }),
           makeFmtBtn('barChart', '그래프', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('chart', { chartType: 'bar' }); }),
+          makeFmtBtn(null, '주석 핀(ⓘ)', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('pin'); }),
+          makeFmtBtn('sparkles', '주석 편집', () => { closeModal(); window.NewtHtmlSlides?.openTooltipEditor(); }),
+          makeFmtBtn('sliders', '툴팁 설정', () => { closeModal(); window.NewtHtmlSlides?.openTooltipSettings(); }),
         ]),
         el('div', { className: 'fmt-section-title', style: 'margin-top:8px;', textContent: '슬라이드 · AI' }),
         el('div', { className: 'fmt-grid' }, [
@@ -2886,7 +2889,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v27';
+        const key = 'newtoffice_sw_reloaded_v28';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');

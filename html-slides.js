@@ -1,6 +1,7 @@
-/* NewtOffice Modular HTML Presentation Studio Controller (v27)
+/* NewtOffice Modular HTML Presentation Studio Controller (v28)
  * Full Freeform Editing: Text Boxes, Shapes, Arrows, Lines, Freeform Charts, Images,
- * Drag / 8-Handle Resize / Rotate, Template Element Styling & Repositioning + Ribbon API.
+ * Drag / 8-Handle Resize / Rotate, Template Element Styling & Repositioning,
+ * User-Configurable Hover Tooltips & Draggable ⓘ Annotation Pins + Tools Ribbon API.
  */
 (function (root) {
   'use strict';
@@ -30,7 +31,134 @@
     fitObserver: null,
     currentScale: 1,
     replaceFreeImageId: null,
+    isPointerDragging: false,
+    activeTipTarget: null,
   };
+
+  function getTooltipConfig() {
+    if (R() && typeof R().getTooltipConfig === 'function') return R().getTooltipConfig(state.deck);
+    return Object.assign({
+      enabled: true, showBadge: true, style: 'dark', position: 'auto', maxWidth: 320, editorPreview: true,
+    }, state.deck?.tooltipConfig || {});
+  }
+
+  function hasTipContent(tip) {
+    if (!tip) return false;
+    if (typeof tip === 'string') return Boolean(tip.trim());
+    return Boolean(String(tip.title || '').trim() || String(tip.body || '').trim());
+  }
+
+  function normalizeTipObj(tip) {
+    if (!tip) return { title: '', body: '' };
+    if (typeof tip === 'string') return { title: '', body: tip.trim() };
+    return { title: String(tip.title || '').trim(), body: String(tip.body || '').trim() };
+  }
+
+  function collectDeckTooltips() {
+    const out = [];
+    (state.deck?.slides || []).forEach((sl, sIdx) => {
+      if (sl.elStyles && typeof sl.elStyles === 'object') {
+        Object.entries(sl.elStyles).forEach(([path, st]) => {
+          if (hasTipContent(st?.tooltip)) {
+            out.push({ slideIdx: sIdx, kind: 'bind', key: path, tip: normalizeTipObj(st.tooltip) });
+          }
+        });
+      }
+      if (Array.isArray(sl.freeItems)) {
+        sl.freeItems.forEach((it) => {
+          if (hasTipContent(it.tooltip)) {
+            out.push({ slideIdx: sIdx, kind: 'free', key: it.id, itemType: it.type, tip: normalizeTipObj(it.tooltip) });
+          }
+        });
+      }
+    });
+    return out;
+  }
+
+  function hideFloatTooltip() {
+    state.activeTipTarget = null;
+    const f = document.getElementById('nsTooltipFloat');
+    if (f) f.classList.remove('visible');
+  }
+
+  function showFloatTooltip(targetEl, fromPresenter = false) {
+    const f = document.getElementById('nsTooltipFloat');
+    if (!f || !targetEl) return;
+    const tcfg = getTooltipConfig();
+    if (!tcfg.enabled) return;
+    if (!fromPresenter && (!tcfg.editorPreview || state.isPointerDragging)) return;
+    if (!fromPresenter && targetEl.isContentEditable && document.activeElement === targetEl) return;
+    const title = (targetEl.dataset.tipTitle || '').trim();
+    const body = (targetEl.dataset.tipBody || '').trim();
+    if (!title && !body) return;
+
+    state.activeTipTarget = targetEl;
+    f.textContent = '';
+    if (title) {
+      const td = document.createElement('div');
+      td.className = 'ns-tip-title';
+      td.textContent = title;
+      f.appendChild(td);
+    }
+    if (body) {
+      const bd = document.createElement('div');
+      bd.className = 'ns-tip-body';
+      bd.textContent = body;
+      f.appendChild(bd);
+    }
+    const maxW = Math.max(180, Math.min(520, Number(tcfg.maxWidth) || 320));
+    f.className = `ns-tooltip-float style-${tcfg.style || 'dark'}`;
+    f.style.maxWidth = `${maxW}px`;
+    f.style.left = '-9999px';
+    f.style.top = '-9999px';
+    f.classList.add('visible');
+
+    const tr = targetEl.getBoundingClientRect();
+    const fr = f.getBoundingClientRect();
+    const margin = 12;
+    let left = tr.left + tr.width / 2 - fr.width / 2;
+    left = Math.max(margin, Math.min(window.innerWidth - fr.width - margin, left));
+    let top;
+    if (tcfg.position === 'top') top = tr.top - fr.height - 10;
+    else if (tcfg.position === 'bottom') top = tr.bottom + 10;
+    else top = (tr.top - fr.height - 12 >= margin) ? (tr.top - fr.height - 10) : (tr.bottom + 10);
+    if (top < margin) top = Math.min(window.innerHeight - fr.height - margin, tr.bottom + 10);
+    if (top + fr.height > window.innerHeight - margin) top = Math.max(margin, tr.top - fr.height - 10);
+    f.style.left = `${Math.round(left)}px`;
+    f.style.top = `${Math.round(top)}px`;
+  }
+
+  function initTooltipFloat() {
+    if (!document.getElementById('nsTooltipFloat')) {
+      const f = document.createElement('div');
+      f.id = 'nsTooltipFloat';
+      f.className = 'ns-tooltip-float';
+      f.setAttribute('role', 'tooltip');
+      document.body.appendChild(f);
+    }
+    const bindContainer = (containerId, fromPresenter) => {
+      const c = document.getElementById(containerId);
+      if (!c || c.dataset.tipBound === '1') return;
+      c.dataset.tipBound = '1';
+      c.addEventListener('mouseover', (e) => {
+        const t = e.target.closest?.('[data-has-tip="1"]');
+        if (t && c.contains(t)) showFloatTooltip(t, fromPresenter);
+      });
+      c.addEventListener('mouseout', (e) => {
+        if (!state.activeTipTarget) return;
+        const rel = e.relatedTarget;
+        if (!rel || !state.activeTipTarget.contains(rel)) {
+          const next = rel?.closest?.('[data-has-tip="1"]');
+          if (next && c.contains(next)) showFloatTooltip(next, fromPresenter);
+          else hideFloatTooltip();
+        }
+      });
+      c.addEventListener('mousedown', () => hideFloatTooltip());
+      c.addEventListener('scroll', () => hideFloatTooltip(), { passive: true });
+    };
+    bindContainer('hsStageScroll', false);
+    bindContainer('hsPresStage', true);
+  }
 
   function toast(msg) {
     if (typeof root.showToast === 'function') root.showToast(msg);
@@ -299,6 +427,7 @@
         <button type="button" onclick="NewtHtmlSlides.stepPres(1)">▶</button>
         <button type="button" onclick="NewtHtmlSlides.togglePresOverview()">목록(G)</button>
         <button type="button" onclick="NewtHtmlSlides.togglePresNotes()">노트(N)</button>
+        <button type="button" id="hsPresTipBtn" onclick="NewtHtmlSlides.toggleTooltipsEnabled()">주석 ON(T)</button>
         <button type="button" onclick="NewtHtmlSlides.togglePresLaser()">레이저(L)</button>
         <button type="button" class="exit" onclick="NewtHtmlSlides.closePresentation()">종료</button>
       </div>`;
@@ -314,6 +443,108 @@
       if (Math.abs(dx) > 50) stepPres(dx < 0 ? 1 : -1);
     }, { passive: true });
     document.body.appendChild(pres);
+
+    const tipModal = document.createElement('div');
+    tipModal.id = 'hsTooltipModal';
+    tipModal.className = 'hs-modal-backdrop';
+    tipModal.innerHTML = `
+      <div class="hs-modal-card narrow" role="dialog" aria-modal="true" aria-label="호버 주석 및 툴팁 설정">
+        <div class="hs-modal-head">
+          <h3>호버 주석(툴팁) 편집 및 표시 설정</h3>
+          <button type="button" class="hs-modal-close" onclick="NewtHtmlSlides.closeModals()">×</button>
+        </div>
+        <div class="hs-modal-body">
+          <div id="hsTipTargetCard" class="hs-tip-cfg-card">
+            <div style="font-size:12px;font-weight:800;color:#4f46e5;" id="hsTipTargetLabel">선택한 요소 주석</div>
+            <div id="hsTipEditorFields" style="display:flex;flex-direction:column;gap:8px;">
+              <div>
+                <label class="hs-insp-lbl">주석 제목 (선택)</label>
+                <input id="hsTipTitleInput" class="hs-insp-input" placeholder="예: 데이터 산출 기준"/>
+              </div>
+              <div>
+                <label class="hs-insp-lbl">주석 본문 (마우스 호버 시 표시, 여러 줄 가능)</label>
+                <textarea id="hsTipBodyInput" class="hs-insp-textarea" style="min-height:90px;" placeholder="예: 2026년 4분기 실측 기준\n설비 가동률 94.2% 반영"></textarea>
+              </div>
+            </div>
+            <div id="hsTipNoTargetHint" style="display:none;font-size:12px;color:#475569;line-height:1.5;">
+              슬라이드 위의 텍스트·도형·그래프를 클릭한 뒤 다시 열거나, 아래 버튼으로 <b>주석 핀(ⓘ)</b>을 삽입하면 어느 위치에나 호버 주석을 배치할 수 있습니다.
+              <div style="margin-top:8px;">
+                <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.closeModals(); NewtHtmlSlides.addFreeItem('pin');">+ 현재 슬라이드에 주석 핀(ⓘ) 추가</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="hs-tip-cfg-card">
+            <div style="font-size:12px;font-weight:800;color:#0f172a;">호버 툴팁 전체 사용자 설정</div>
+            <label class="hs-tip-check-row"><input type="checkbox" id="hsTipCfgEnabled"/> 마우스 호버 시 주석 툴팁 사용 (발표 · .html 내보내기 공통)</label>
+            <label class="hs-tip-check-row"><input type="checkbox" id="hsTipCfgEditor"/> 편집 화면에서도 마우스 호버 미리보기</label>
+            <label class="hs-tip-check-row"><input type="checkbox" id="hsTipCfgBadge"/> 주석 표시 배지(점선 · ⓘ 원형 아이콘) 보이기</label>
+            <div class="hs-insp-grid2">
+              <div>
+                <label class="hs-insp-lbl">툴팁 디자인 스타일</label>
+                <select id="hsTipCfgStyle" class="hs-insp-select">
+                  <option value="dark">다크 글래스</option>
+                  <option value="light">클린 라이트</option>
+                  <option value="accent">강조 블루</option>
+                </select>
+              </div>
+              <div>
+                <label class="hs-insp-lbl">기본 표시 위치</label>
+                <select id="hsTipCfgPos" class="hs-insp-select">
+                  <option value="auto">자동 (화면 경계 회피)</option>
+                  <option value="top">요소 위쪽</option>
+                  <option value="bottom">요소 아래쪽</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="hs-insp-lbl">최대 너비 (px): <span id="hsTipCfgMaxWVal">320</span>px</label>
+              <input type="range" id="hsTipCfgMaxW" min="200" max="480" step="20" value="320" style="width:100%;" oninput="document.getElementById('hsTipCfgMaxWVal').textContent=this.value"/>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <button type="button" class="hs-btn" id="hsTipClearBtn" style="color:#b91c1c;" onclick="NewtHtmlSlides.clearSelectedTooltip(); NewtHtmlSlides.closeModals();">선택 주석 삭제</button>
+            <div style="display:flex;gap:8px;margin-left:auto;">
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.closeModals()">취소</button>
+              <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.saveTooltipModal()">저장 및 적용</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    tipModal.addEventListener('click', (e) => { if (e.target === tipModal) closeModals(); });
+    document.body.appendChild(tipModal);
+
+    const tipListModal = document.createElement('div');
+    tipListModal.id = 'hsTooltipListModal';
+    tipListModal.className = 'hs-modal-backdrop';
+    tipListModal.innerHTML = `
+      <div class="hs-modal-card narrow" role="dialog" aria-modal="true" aria-label="전체 호버 주석 목록">
+        <div class="hs-modal-head">
+          <h3 id="hsTipListTitle">호버 주석(툴팁) 전체 목록</h3>
+          <button type="button" class="hs-modal-close" onclick="NewtHtmlSlides.closeModals()">×</button>
+        </div>
+        <div class="hs-modal-body">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.closeModals(); NewtHtmlSlides.addFreeItem('pin');">+ 현재 슬라이드에 주석 핀 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.closeModals(); NewtHtmlSlides.openTooltipSettings();">⚙ 툴팁 표시 설정</button>
+          </div>
+          <div id="hsTipListBody" class="hs-tip-list"></div>
+        </div>
+      </div>`;
+    tipListModal.addEventListener('click', (e) => { if (e.target === tipListModal) closeModals(); });
+    document.getElementById('hsTooltipListModal')?.remove();
+    document.body.appendChild(tipListModal);
+    tipListModal.querySelector('#hsTipListBody')?.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('button[data-tip-act]');
+      if (!btn) return;
+      const act = btn.dataset.tipAct;
+      const sIdx = Number(btn.dataset.sidx);
+      const kind = btn.dataset.kind;
+      const key = btn.dataset.key;
+      if (act === 'jump') jumpToTooltip(sIdx, kind, key);
+      else if (act === 'del') deleteTooltipAt(sIdx, kind, key);
+    });
   }
 
   function closeModals() {
@@ -393,6 +624,7 @@
         else if (e.key === 'ArrowLeft') stepPres(-1);
         else if (e.key.toLowerCase() === 'g') togglePresOverview();
         else if (e.key.toLowerCase() === 'n') togglePresNotes();
+        else if (e.key.toLowerCase() === 't') toggleTooltipsEnabled();
         else if (e.key.toLowerCase() === 'l') togglePresLaser();
         else if (e.key === 'Escape') {
           const ov = document.getElementById('hsPresOverview');
@@ -425,6 +657,7 @@
     });
 
     state.initialized = true;
+    initTooltipFloat();
     renderAll();
   }
 
@@ -490,6 +723,21 @@
       }
       sSel.value = sv;
     }
+    const tcfg = getTooltipConfig();
+    const tBtn = document.getElementById('hsRibbonTooltipToggle');
+    if (tBtn) {
+      tBtn.classList.toggle('active', Boolean(tcfg.enabled));
+      tBtn.textContent = tcfg.enabled ? '호버 툴팁 ON' : '호버 툴팁 OFF';
+    }
+    const bBtn = document.getElementById('hsRibbonTooltipBadgeToggle');
+    if (bBtn) {
+      bBtn.classList.toggle('active', Boolean(tcfg.showBadge));
+      bBtn.textContent = tcfg.showBadge ? '표시 배지 ON' : '표시 배지 OFF';
+    }
+    const tStyle = document.getElementById('hsRibbonTooltipStyle');
+    if (tStyle) tStyle.value = tcfg.style || 'dark';
+    const tPos = document.getElementById('hsRibbonTooltipPos');
+    if (tPos) tPos.value = tcfg.position || 'auto';
   }
 
   function renderStatusBar() {
@@ -530,6 +778,8 @@
     const sx = e.clientX, sy = e.clientY;
     const ox = it.x || 0, oy = it.y || 0;
     let moved = false;
+    state.isPointerDragging = true;
+    hideFloatTooltip();
     const move = (me) => {
       const dx = (me.clientX - sx) / scale;
       const dy = (me.clientY - sy) / scale;
@@ -541,6 +791,7 @@
       itemEl.style.top = `${it.y}px`;
     };
     const up = () => {
+      state.isPointerDragging = false;
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       if (moved) { saveState(); renderRail(); fitStageAndThumbs(); renderInspector(); }
@@ -551,6 +802,8 @@
 
   function startFreeResize(e, it, itemEl, dir) {
     e.stopPropagation(); e.preventDefault();
+    state.isPointerDragging = true;
+    hideFloatTooltip();
     pushUndo();
     const scale = Math.max(0.15, state.currentScale || 1);
     const sx = e.clientX, sy = e.clientY;
@@ -569,6 +822,7 @@
       itemEl.style.width = `${it.w}px`; itemEl.style.height = `${it.h}px`;
     };
     const up = () => {
+      state.isPointerDragging = false;
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       saveState(); renderAll();
@@ -579,6 +833,8 @@
 
   function startFreeRotate(e, it, itemEl) {
     e.stopPropagation(); e.preventDefault();
+    state.isPointerDragging = true;
+    hideFloatTooltip();
     pushUndo();
     const rect = itemEl.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
@@ -590,6 +846,7 @@
       itemEl.style.transform = `rotate(${it.rotate}deg)`;
     };
     const up = () => {
+      state.isPointerDragging = false;
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       saveState(); renderInspector(); renderRail(); fitStageAndThumbs();
@@ -613,6 +870,8 @@
       e.stopPropagation(); e.preventDefault();
       const st = ensureBindStyleObj(path);
       if (!st) return;
+      state.isPointerDragging = true;
+      hideFloatTooltip();
       pushUndo();
       const sx = e.clientX, sy = e.clientY;
       const odx = Number(st.dx) || 0, ody = Number(st.dy) || 0;
@@ -625,6 +884,7 @@
         pill.style.top = `${Math.max(4, Math.round((nr.top - sRect.top) / scale - 26))}px`;
       };
       const up = () => {
+        state.isPointerDragging = false;
         window.removeEventListener('mousemove', move);
         window.removeEventListener('mouseup', up);
         saveState(); renderInspector(); renderRail(); fitStageAndThumbs();
@@ -775,7 +1035,8 @@
     if (state.selectedTarget?.kind === 'free') {
       const it = getSelectedFree();
       if (!it) { state.selectedTarget = null; return renderInspector(); }
-      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', chart: '자유 그래프', image: '이미지' };
+      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', pin: '주석 핀 (ⓘ)', chart: '자유 그래프', image: '이미지' };
+      const curTip = normalizeTipObj(it.tooltip);
       const fOpts = FONT_OPTS.map(([v, l]) => `<option value="${esc(v)}" ${(it.fontFamily || '') === v ? 'selected' : ''}>${l}</option>`).join('');
       let extra = '';
       if (it.type === 'chart') {
@@ -843,6 +1104,15 @@
           </div>
         </div>
         <div class="hs-insp-sec">
+          <div class="hs-insp-title">호버 주석 (마우스 툴팁)</div>
+          <input id="hsInspTipTitle" class="hs-insp-input" placeholder="주석 제목 (선택)" value="${esc(curTip.title)}" onchange="NewtHtmlSlides.setSelectedTooltip(this.value, document.getElementById('hsInspTipBody')?.value || '')"/>
+          <textarea id="hsInspTipBody" class="hs-insp-textarea" style="min-height:66px;" placeholder="마우스를 올리면 표시될 설명..." onchange="NewtHtmlSlides.setSelectedTooltip(document.getElementById('hsInspTipTitle')?.value || '', this.value)">${esc(curTip.body)}</textarea>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.clearSelectedTooltip()">주석 삭제</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.openTooltipSettings()">툴팁 설정</button>
+          </div>
+        </div>
+        <div class="hs-insp-sec">
           <div class="hs-insp-title">정렬 · 순서 · 관리</div>
           <div class="hs-insp-grid2">
             <button type="button" class="hs-btn" onclick="NewtHtmlSlides.reorderSelectedFree('front')">맨 앞으로</button>
@@ -861,6 +1131,7 @@
     if (state.selectedTarget?.kind === 'bind') {
       const path = state.selectedTarget.path;
       const st = sl.elStyles?.[path] || {};
+      const curTip = normalizeTipObj(st.tooltip);
       const fOpts = FONT_OPTS.map(([v, l]) => `<option value="${esc(v)}" ${(st.fontFamily || '') === v ? 'selected' : ''}>${l}</option>`).join('');
       el.innerHTML = `
         <div class="hs-insp-sec">
@@ -889,6 +1160,15 @@
             <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('italic')"><i>I</i></button>
             <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('underline')"><u>U</u></button>
             <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.applyStyleProp('bg','transparent')">투명</button>
+          </div>
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">호버 주석 (마우스 툴팁)</div>
+          <input id="hsInspTipTitle" class="hs-insp-input" placeholder="주석 제목 (선택)" value="${esc(curTip.title)}" onchange="NewtHtmlSlides.setSelectedTooltip(this.value, document.getElementById('hsInspTipBody')?.value || '')"/>
+          <textarea id="hsInspTipBody" class="hs-insp-textarea" style="min-height:66px;" placeholder="마우스를 올리면 표시될 설명..." onchange="NewtHtmlSlides.setSelectedTooltip(document.getElementById('hsInspTipTitle')?.value || '', this.value)">${esc(curTip.body)}</textarea>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.clearSelectedTooltip()">주석 삭제</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.openTooltipSettings()">툴팁 설정</button>
           </div>
         </div>
         <div class="hs-insp-sec">
@@ -980,8 +1260,17 @@
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')">+ 화살표</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})">+ 막대 그래프</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('image')">+ 이미지</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('pin')">+ 주석 핀(ⓘ)</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('callout')">+ 말풍선</button>
         </div>
-        <span style="font-size:11px;color:#64748b;">슬라이드 안의 텍스트나 개체를 클릭하면 글자체·크기·색상·위치를 자유롭게 변경할 수 있습니다.</span>
+        <span style="font-size:11px;color:#64748b;">슬라이드 안의 텍스트나 개체를 클릭하면 글자체·크기·색상·위치·호버 주석을 자유롭게 설정할 수 있습니다.</span>
+      </div>
+      <div class="hs-insp-sec">
+        <div class="hs-insp-title">호버 주석 (툴팁) · ${collectDeckTooltips().length}개</div>
+        <div class="hs-insp-grid2">
+          <button type="button" class="hs-btn ${getTooltipConfig().enabled ? 'primary' : ''}" onclick="NewtHtmlSlides.toggleTooltipsEnabled()">${getTooltipConfig().enabled ? '툴팁 ON' : '툴팁 OFF'}</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.openTooltipManager()">주석 목록 · 설정</button>
+        </div>
       </div>
       <div class="hs-insp-sec">
         <div class="hs-insp-title">현재 슬라이드 유형</div>
@@ -1063,6 +1352,16 @@
       item = { ...base, w: 420, h: 20, borderWidth: 4, borderColor: theme.accent || '#4f46e5', color: theme.accent || '#4f46e5' };
     } else if (type === 'callout') {
       item = { ...base, w: 320, h: 130, text: opts.text ?? '강조 코멘트를 입력하세요', fontSize: 18, color: '#1e293b', bg: '#fef3c7', bold: false, align: 'left', valign: 'middle', borderRadius: 14, borderWidth: 2, borderColor: '#f59e0b' };
+    } else if (type === 'pin') {
+      item = {
+        ...base, w: 38, h: 38, text: opts.text ?? 'i', fontSize: 19, color: '#ffffff',
+        bg: theme.accent || '#2563eb', bold: true, align: 'center', valign: 'middle',
+        borderWidth: 0, borderColor: '#ffffff',
+        tooltip: opts.tooltip || {
+          title: '보충 설명',
+          body: '마우스를 올리면 상세 주석이 표시됩니다.\n도구 탭 또는 우측 패널에서 내용을 수정하세요.',
+        },
+      };
     } else if (type === 'chart') {
       item = {
         ...base,
@@ -1262,10 +1561,214 @@
     const sl = currentSlide();
     if (!sl || state.selectedTarget?.kind !== 'bind' || !sl.elStyles) return;
     pushUndo();
+    const keepTip = sl.elStyles[state.selectedTarget.path]?.tooltip;
     delete sl.elStyles[state.selectedTarget.path];
+    if (keepTip) sl.elStyles[state.selectedTarget.path] = { tooltip: keepTip };
     saveState();
     renderAll();
-    toast('선택 요소의 위치와 서식이 초기화되었습니다.');
+    toast('선택 요소의 위치와 서식이 초기화되었습니다. (호버 주석은 유지됩니다)');
+  }
+
+  /* ==================== HOVER TOOLTIP API & MODALS ==================== */
+  function updateTooltipConfig(patch) {
+    if (!state.initialized) init();
+    pushUndo();
+    state.deck.tooltipConfig = Object.assign({}, getTooltipConfig(), patch || {});
+    saveState();
+    renderAll();
+    const pBtn = document.getElementById('hsPresTipBtn');
+    if (pBtn) pBtn.textContent = state.deck.tooltipConfig.enabled ? '주석 ON(T)' : '주석 OFF(T)';
+    if (!state.deck.tooltipConfig.enabled) hideFloatTooltip();
+  }
+
+  function toggleTooltipsEnabled() {
+    const next = !getTooltipConfig().enabled;
+    updateTooltipConfig({ enabled: next });
+    toast(next ? '호버 주석 툴팁이 켜졌습니다.' : '호버 주석 툴팁이 꺼졌습니다.');
+  }
+
+  function toggleTooltipBadge() {
+    const next = !getTooltipConfig().showBadge;
+    updateTooltipConfig({ showBadge: next });
+    toast(next ? '주석 표시 배지가 켜졌습니다.' : '주석 표시 배지가 숨겨졌습니다.');
+  }
+
+  function getSelectedTooltip() {
+    if (!state.selectedTarget) return null;
+    if (state.selectedTarget.kind === 'free') return normalizeTipObj(getSelectedFree()?.tooltip);
+    return normalizeTipObj(currentSlide()?.elStyles?.[state.selectedTarget.path]?.tooltip);
+  }
+
+  function setSelectedTooltip(title, body) {
+    if (!state.selectedTarget) {
+      toast('주석을 달 텍스트나 도형을 먼저 클릭하세요.');
+      return;
+    }
+    const cleanTitle = String(title || '').trim();
+    const cleanBody = String(body || '').trim();
+    pushUndo();
+    if (state.selectedTarget.kind === 'free') {
+      const it = getSelectedFree();
+      if (!it) return;
+      if (!cleanTitle && !cleanBody) delete it.tooltip;
+      else it.tooltip = { title: cleanTitle, body: cleanBody };
+    } else {
+      const st = ensureBindStyleObj(state.selectedTarget.path);
+      if (!st) return;
+      if (!cleanTitle && !cleanBody) delete st.tooltip;
+      else st.tooltip = { title: cleanTitle, body: cleanBody };
+    }
+    saveState();
+    renderAll();
+  }
+
+  function clearSelectedTooltip() {
+    if (!state.selectedTarget) { toast('주석을 삭제할 요소를 먼저 클릭하세요.'); return; }
+    setSelectedTooltip('', '');
+    toast('선택한 요소의 호버 주석을 삭제했습니다.');
+  }
+
+  function populateTooltipModal(focusEditor) {
+    ensureModals();
+    const tcfg = getTooltipConfig();
+    const hasSel = Boolean(state.selectedTarget);
+    const fields = document.getElementById('hsTipEditorFields');
+    const hint = document.getElementById('hsTipNoTargetHint');
+    const lbl = document.getElementById('hsTipTargetLabel');
+    const clr = document.getElementById('hsTipClearBtn');
+    if (fields) fields.style.display = hasSel ? 'flex' : 'none';
+    if (hint) hint.style.display = hasSel ? 'none' : 'block';
+    if (clr) clr.style.display = hasSel ? '' : 'none';
+    if (lbl) {
+      lbl.textContent = hasSel
+        ? (state.selectedTarget.kind === 'free' ? '선택한 자유 개체의 호버 주석' : `선택한 텍스트 요소(${state.selectedTarget.path}) 주석`)
+        : '호버 주석 편집 (선택된 요소 없음)';
+    }
+    if (hasSel) {
+      const cur = getSelectedTooltip() || { title: '', body: '' };
+      const ti = document.getElementById('hsTipTitleInput');
+      const bi = document.getElementById('hsTipBodyInput');
+      if (ti) ti.value = cur.title;
+      if (bi) bi.value = cur.body;
+    }
+    const en = document.getElementById('hsTipCfgEnabled');
+    const ed = document.getElementById('hsTipCfgEditor');
+    const bg = document.getElementById('hsTipCfgBadge');
+    const sy = document.getElementById('hsTipCfgStyle');
+    const ps = document.getElementById('hsTipCfgPos');
+    const mw = document.getElementById('hsTipCfgMaxW');
+    const mwv = document.getElementById('hsTipCfgMaxWVal');
+    if (en) en.checked = Boolean(tcfg.enabled);
+    if (ed) ed.checked = Boolean(tcfg.editorPreview);
+    if (bg) bg.checked = Boolean(tcfg.showBadge);
+    if (sy) sy.value = tcfg.style || 'dark';
+    if (ps) ps.value = tcfg.position || 'auto';
+    if (mw) mw.value = String(tcfg.maxWidth || 320);
+    if (mwv) mwv.textContent = String(tcfg.maxWidth || 320);
+    document.getElementById('hsTooltipModal')?.classList.add('open');
+    if (focusEditor && hasSel) {
+      setTimeout(() => document.getElementById('hsTipBodyInput')?.focus(), 60);
+    }
+  }
+
+  function openTooltipEditor() {
+    if (!state.initialized) init();
+    populateTooltipModal(true);
+  }
+
+  function openTooltipSettings() {
+    if (!state.initialized) init();
+    populateTooltipModal(false);
+  }
+
+  function saveTooltipModal() {
+    const tcfgPatch = {
+      enabled: Boolean(document.getElementById('hsTipCfgEnabled')?.checked),
+      editorPreview: Boolean(document.getElementById('hsTipCfgEditor')?.checked),
+      showBadge: Boolean(document.getElementById('hsTipCfgBadge')?.checked),
+      style: document.getElementById('hsTipCfgStyle')?.value || 'dark',
+      position: document.getElementById('hsTipCfgPos')?.value || 'auto',
+      maxWidth: Number(document.getElementById('hsTipCfgMaxW')?.value) || 320,
+    };
+    pushUndo();
+    state.deck.tooltipConfig = Object.assign({}, getTooltipConfig(), tcfgPatch);
+    if (state.selectedTarget) {
+      const title = String(document.getElementById('hsTipTitleInput')?.value || '').trim();
+      const body = String(document.getElementById('hsTipBodyInput')?.value || '').trim();
+      if (state.selectedTarget.kind === 'free') {
+        const it = getSelectedFree();
+        if (it) {
+          if (!title && !body) delete it.tooltip;
+          else it.tooltip = { title, body };
+        }
+      } else {
+        const st = ensureBindStyleObj(state.selectedTarget.path);
+        if (st) {
+          if (!title && !body) delete st.tooltip;
+          else st.tooltip = { title, body };
+        }
+      }
+    }
+    saveState();
+    closeModals();
+    renderAll();
+    toast('호버 주석 및 툴팁 설정이 저장되었습니다.');
+  }
+
+  function openTooltipManager() {
+    if (!state.initialized) init();
+    ensureModals();
+    const list = collectDeckTooltips();
+    const titleEl = document.getElementById('hsTipListTitle');
+    const bodyEl = document.getElementById('hsTipListBody');
+    if (titleEl) titleEl.textContent = `호버 주석(툴팁) 전체 목록 (${list.length}개)`;
+    if (bodyEl) {
+      if (!list.length) {
+        bodyEl.innerHTML = `<div style="padding:26px 12px;text-align:center;font-size:13px;color:#64748b;line-height:1.6;">아직 등록된 호버 주석이 없습니다.<br/>상단 <b>주석 핀(ⓘ)</b> 버튼을 누르거나 슬라이드 요소를 클릭해 주석을 추가해 보세요.</div>`;
+      } else {
+        bodyEl.innerHTML = list.map((row) => `
+          <div class="hs-tip-list-item">
+            <div class="hs-tip-list-meta">
+              <div>
+                <span class="hs-tip-badge-pill">슬라이드 ${row.slideIdx + 1}</span>
+                <span class="hs-tip-badge-pill" style="background:#f1f5f9;color:#334155;">${row.kind === 'free' ? esc(row.itemType === 'pin' ? '주석 핀(ⓘ)' : '자유 개체') : esc(row.key)}</span>
+              </div>
+              <div class="hs-tip-preview-title">${esc(row.tip.title || '(제목 없음)')}</div>
+              <div class="hs-tip-preview-body">${esc(row.tip.body)}</div>
+            </div>
+            <div style="display:flex;gap:5px;flex-shrink:0;">
+              <button type="button" class="hs-btn" style="height:28px;font-size:11.5px;" data-tip-act="jump" data-sidx="${row.slideIdx}" data-kind="${row.kind}" data-key="${esc(row.key)}">이동 · 편집</button>
+              <button type="button" class="hs-btn" style="height:28px;font-size:11.5px;color:#b91c1c;" data-tip-act="del" data-sidx="${row.slideIdx}" data-kind="${row.kind}" data-key="${esc(row.key)}">삭제</button>
+            </div>
+          </div>`).join('');
+      }
+    }
+    document.getElementById('hsTooltipListModal')?.classList.add('open');
+  }
+
+  function jumpToTooltip(slideIdx, kind, key) {
+    if (slideIdx < 0 || slideIdx >= (state.deck?.slides || []).length) return;
+    closeModals();
+    state.currentIdx = slideIdx;
+    state.selectedTarget = kind === 'free' ? { kind: 'free', id: key } : { kind: 'bind', path: key };
+    renderAll();
+    openTooltipEditor();
+  }
+
+  function deleteTooltipAt(slideIdx, kind, key) {
+    const sl = state.deck?.slides?.[slideIdx];
+    if (!sl) return;
+    pushUndo();
+    if (kind === 'free' && Array.isArray(sl.freeItems)) {
+      const it = sl.freeItems.find((x) => x.id === key);
+      if (it) delete it.tooltip;
+    } else if (kind === 'bind' && sl.elStyles?.[key]) {
+      delete sl.elStyles[key].tooltip;
+    }
+    saveState();
+    renderAll();
+    openTooltipManager();
+    toast('주석이 삭제되었습니다.');
   }
 
   function setSlideCustomBg(val) {
@@ -1618,6 +2121,7 @@
   }
   function closePresentation() {
     clearInterval(state.presTimerId); state.presTimerId = null; state.presLaser = false;
+    hideFloatTooltip();
     document.getElementById('hsPresenter')?.classList.remove('open', 'laser-on');
     document.getElementById('hsPresOverview')?.classList.remove('open');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -1625,6 +2129,7 @@
   function stepPres(delta) {
     const next = state.presIdx + delta;
     if (next < 0 || next >= state.deck.slides.length) return;
+    hideFloatTooltip();
     state.presIdx = next; renderPresenterSlide();
   }
   function renderPresenterSlide() {
@@ -1632,6 +2137,8 @@
     const sl = state.deck.slides[state.presIdx];
     if (!stage || !sl) return;
     stage.innerHTML = R().renderSlideHtml(sl, state.deck, state.presIdx, state.deck.slides.length, false, null);
+    const pBtn = document.getElementById('hsPresTipBtn');
+    if (pBtn) pBtn.textContent = getTooltipConfig().enabled ? '주석 ON(T)' : '주석 OFF(T)';
     const slideEl = stage.querySelector('.ns-slide');
     const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
     if (slideEl) slideEl.style.transform = `scale(${scale})`;
@@ -1672,6 +2179,9 @@
     updateFreeProp, updateFreeChartCsv, reorderSelectedFree, alignSelectedFree,
     copySelectedFree, cutSelectedFree, pasteFreeItem, duplicateSelectedFree, deleteSelectedFree,
     resetSelectedBindStyle, clearSelection,
+    getTooltipConfig, updateTooltipConfig, toggleTooltipsEnabled, toggleTooltipBadge,
+    setSelectedTooltip, clearSelectedTooltip, openTooltipEditor, openTooltipSettings,
+    saveTooltipModal, openTooltipManager, jumpToTooltip, deleteTooltipAt, hideFloatTooltip,
     getStandaloneHtml, exportHtml, importHtmlString,
     setAiEngine, loadSourceFromWord, loadSourceFromExcel, convertFromWord, convertFromExcel, runAiGenerate,
     startPresentation, closePresentation, stepPres, togglePresNotes, togglePresLaser, togglePresOverview,
@@ -1684,6 +2194,8 @@
       currentType: currentSlide()?.type || '',
       freeCount: (currentSlide()?.freeItems || []).length,
       selectedTarget: state.selectedTarget,
+      tooltipConfig: getTooltipConfig(),
+      tooltipCount: collectDeckTooltips().length,
     }),
   };
 })(typeof window !== 'undefined' ? window : globalThis);

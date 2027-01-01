@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>NewtSlides — HTML 프레젠테이션 스튜디오</title>
-  <link rel="stylesheet" href="html-slides.css?v=20270101v27b" />
+  <link rel="stylesheet" href="html-slides.css?v=20270101v28" />
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Malgun Gothic', sans-serif; }
     .standalone-bar { height: 44px; background: #4f46e5; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; flex-shrink: 0; }
@@ -22,6 +22,48 @@
     </div>
     <a href="./index.html?mode=slides">NewtOffice에서 열기 →</a>
   </header>
+  <nav class="hs-sa-menubar" aria-label="슬라이드 메뉴">
+    <div class="hs-sa-menu" id="saMenuFile">
+      <button type="button" class="hs-sa-menu-btn" onclick="toggleSaMenu('saMenuFile', event)">파일</button>
+      <div class="hs-sa-dropdown">
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.createNewDeck();">📄 새 프레젠테이션</button>
+        <button type="button" onclick="closeSaMenus(); document.getElementById('saHtmlInput').click();">📂 .html 파일 열기</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.exportHtml();">💾 단일 .html 저장</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openTemplateModal();">📑 템플릿 갤러리</button>
+        <div class="hs-sa-sep"></div>
+        <button type="button" onclick="closeSaMenus(); window.print();">🖨 인쇄 / PDF</button>
+      </div>
+    </div>
+    <div class="hs-sa-menu" id="saMenuInsert">
+      <button type="button" class="hs-sa-menu-btn" onclick="toggleSaMenu('saMenuInsert', event)">삽입</button>
+      <div class="hs-sa-dropdown">
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openLayoutPicker('add');">＋ 새 슬라이드 (30종)</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('text');">T 텍스트 상자</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('roundRect');">▢ 도형 상자</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('arrow');">➔ 화살표</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'});">📊 자유 그래프</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('pin');">ⓘ 주석 핀</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('image');">🖼 그림 삽입</button>
+      </div>
+    </div>
+    <div class="hs-sa-menu" id="saMenuTools">
+      <button type="button" class="hs-sa-menu-btn" onclick="toggleSaMenu('saMenuTools', event)">도구</button>
+      <div class="hs-sa-dropdown">
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('pin');">ⓘ 주석 핀 삽입</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openTooltipEditor();">💬 선택 요소 주석 편집</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openTooltipManager();">📋 전체 주석 목록</button>
+        <div class="hs-sa-sep"></div>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.toggleTooltipsEnabled();">👁 호버 툴팁 ON/OFF</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.toggleTooltipBadge();">● 주석 배지 ON/OFF</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openTooltipSettings();">⚙ 호버 툴팁 세부 설정</button>
+      </div>
+    </div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
+      <button type="button" class="hs-sa-menu-btn" onclick="NewtHtmlSlides.openTooltipSettings()">⚙ 툴팁 설정</button>
+      <button type="button" class="hs-sa-menu-btn" style="background:#4f46e5;color:#fff;" onclick="NewtHtmlSlides.startPresentation(false)">▶ 발표</button>
+    </div>
+  </nav>
+  <input type="file" id="saHtmlInput" accept=".html,.htm" hidden />
   <section id="view-slides" class="office-view active"></section>
   <div id="officeToast" style="position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:8px;font-size:12.5px;display:none;z-index:10010;"></div>
   <script>
@@ -31,10 +73,30 @@
       el.textContent = msg; el.style.display = 'block';
       clearTimeout(window.__t); window.__t = setTimeout(() => el.style.display = 'none', 2400);
     };
+    window.closeSaMenus = () => document.querySelectorAll('.hs-sa-menu.open').forEach((m) => m.classList.remove('open'));
+    window.toggleSaMenu = (id, e) => {
+      e.stopPropagation();
+      const target = document.getElementById(id);
+      const wasOpen = target && target.classList.contains('open');
+      window.closeSaMenus();
+      if (target && !wasOpen) target.classList.add('open');
+    };
+    document.addEventListener('click', () => window.closeSaMenus());
+    document.getElementById('saHtmlInput')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const ok = window.NewtHtmlSlides.importHtmlString(String(r.result || ''), f.name.replace(/\.html?$/i, ''));
+        if (!ok) window.showToast('NewtSlides 형식의 .html 파일이 아닙니다.');
+      };
+      r.readAsText(f);
+    });
   </script>
-  <script src="html-slides-catalog.js?v=20270101v27"></script>
-  <script src="html-slides-renderer.js?v=20270101v27"></script>
-  <script src="html-slides.js?v=20270101v27b"></script>
+  <script src="html-slides-catalog.js?v=20270101v28"></script>
+  <script src="html-slides-renderer.js?v=20270101v28"></script>
+  <script src="html-slides.js?v=20270101v28"></script>
   <script>window.addEventListener('DOMContentLoaded', () => window.NewtHtmlSlides.init());</script>
 </body>
 </html>
