@@ -1,5 +1,5 @@
-/* NewtOffice AI Service Worker (v27) */
-const CACHE_NAME = 'newtoffice-v27';
+/* NewtOffice AI Service Worker (v27b) */
+const CACHE_NAME = 'newtoffice-v27b';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,7 +9,7 @@ const APP_SHELL = [
   './mobile.css?v=20270101v27',
   './draft-planner.css?v=20270101v27',
   './pdf-studio.css?v=20270101v27',
-  './html-slides.css?v=20270101v27',
+  './html-slides.css?v=20270101v27b',
   './xlsx-style.js?v=20270101v27',
   './docx-style.js?v=20270101v27',
   './app.js?v=20270101v27',
@@ -17,7 +17,7 @@ const APP_SHELL = [
   './pdf-studio.js?v=20270101v27',
   './html-slides-catalog.js?v=20270101v27',
   './html-slides-renderer.js?v=20270101v27',
-  './html-slides.js?v=20270101v27',
+  './html-slides.js?v=20270101v27b',
   './office-ai.js?v=20270101v27',
   './manifest.json',
   './icon.svg',

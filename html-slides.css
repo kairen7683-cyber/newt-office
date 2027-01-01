@@ -557,6 +557,10 @@
   }
 }
 
+body.theme-slides #formulaEngineBadge {
+  display: none !important;
+}
+
 .ns-bind-selected {
   outline: 2px dashed #4f46e5 !important;
   outline-offset: 4px;

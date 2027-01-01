@@ -466,8 +466,30 @@
     let style = null;
     if (state.selectedTarget?.kind === 'free') style = getSelectedFree();
     else if (state.selectedTarget?.kind === 'bind') style = sl?.elStyles?.[state.selectedTarget.path] || null;
-    if (fSel && style?.fontFamily) fSel.value = style.fontFamily;
-    if (sSel && style?.fontSize) sSel.value = String(Math.round(style.fontSize));
+    if (fSel) {
+      fSel.querySelectorAll('option[data-custom="1"]').forEach((o) => o.remove());
+      const fv = style?.fontFamily || "'Pretendard','Malgun Gothic',sans-serif";
+      if (!Array.from(fSel.options).some((o) => o.value === fv)) {
+        const opt = document.createElement('option');
+        opt.value = fv;
+        opt.textContent = fv.split(',')[0].replace(/['"]/g, '').trim() || fv;
+        opt.dataset.custom = '1';
+        fSel.appendChild(opt);
+      }
+      fSel.value = fv;
+    }
+    if (sSel) {
+      sSel.querySelectorAll('option[data-custom="1"]').forEach((o) => o.remove());
+      const sv = style?.fontSize ? String(Math.round(style.fontSize)) : '20';
+      if (!Array.from(sSel.options).some((o) => o.value === sv)) {
+        const opt = document.createElement('option');
+        opt.value = sv;
+        opt.textContent = sv;
+        opt.dataset.custom = '1';
+        sSel.appendChild(opt);
+      }
+      sSel.value = sv;
+    }
   }
 
   function renderStatusBar() {
@@ -1019,37 +1041,46 @@
     const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
     const offset = (sl.freeItems.length % 5) * 20;
     const base = {
-      id: uid('fi'), type, x: 340 + offset, y: 200 + offset, rotate: 0, opacity: 1,
-      fontFamily: "'Pretendard','Malgun Gothic',sans-serif",
+      id: uid('fi'), type,
+      x: Number.isFinite(opts.x) ? opts.x : 340 + offset,
+      y: Number.isFinite(opts.y) ? opts.y : 200 + offset,
+      rotate: Number.isFinite(opts.rotate) ? opts.rotate : 0,
+      opacity: Number.isFinite(opts.opacity) ? opts.opacity : 1,
+      fontFamily: opts.fontFamily || "'Pretendard','Malgun Gothic',sans-serif",
     };
     let item;
     if (type === 'text') {
-      item = { ...base, w: 360, h: 78, text: '여기에 텍스트를 입력하세요', fontSize: 26, color: sl.variant === 'inverted' ? theme.invText : theme.text, bg: 'transparent', bold: true, align: 'left', valign: 'middle' };
+      item = { ...base, w: 360, h: 78, text: opts.text ?? '여기에 텍스트를 입력하세요', fontSize: 26, color: sl.variant === 'inverted' ? theme.invText : theme.text, bg: 'transparent', bold: true, align: 'left', valign: 'middle' };
     } else if (type === 'rect') {
-      item = { ...base, w: 280, h: 150, text: '사각형 도형', fontSize: 20, color: '#ffffff', bg: theme.primary, bold: true, align: 'center', valign: 'middle', borderRadius: 4, borderWidth: 0, borderColor: theme.accent };
+      item = { ...base, w: 280, h: 150, text: opts.text ?? '사각형 도형', fontSize: 20, color: '#ffffff', bg: theme.primary, bold: true, align: 'center', valign: 'middle', borderRadius: 4, borderWidth: 0, borderColor: theme.accent };
     } else if (type === 'roundRect') {
-      item = { ...base, w: 300, h: 150, text: '둥근 사각형', fontSize: 20, color: '#0f172a', bg: '#eef2ff', bold: true, align: 'center', valign: 'middle', borderRadius: 18, borderWidth: 2, borderColor: '#4f46e5' };
+      item = { ...base, w: 300, h: 150, text: opts.text ?? '둥근 사각형', fontSize: 20, color: '#0f172a', bg: '#eef2ff', bold: true, align: 'center', valign: 'middle', borderRadius: 18, borderWidth: 2, borderColor: '#4f46e5' };
     } else if (type === 'circle') {
-      item = { ...base, w: 170, h: 170, text: '핵심', fontSize: 24, color: '#ffffff', bg: '#4f46e5', bold: true, align: 'center', valign: 'middle', borderWidth: 0, borderColor: '#312e81' };
+      item = { ...base, w: 170, h: 170, text: opts.text ?? '핵심', fontSize: 24, color: '#ffffff', bg: '#4f46e5', bold: true, align: 'center', valign: 'middle', borderWidth: 0, borderColor: '#312e81' };
     } else if (type === 'arrow') {
-      item = { ...base, w: 230, h: 86, text: '핵심 단계', fontSize: 17, color: '#ffffff', bg: '#2563eb', bold: true, align: 'center', borderWidth: 0, borderColor: '#1d4ed8' };
+      item = { ...base, w: 230, h: 86, text: opts.text ?? '핵심 단계', fontSize: 17, color: '#ffffff', bg: '#2563eb', bold: true, align: 'center', borderWidth: 0, borderColor: '#1d4ed8' };
     } else if (type === 'line') {
       item = { ...base, w: 420, h: 20, borderWidth: 4, borderColor: theme.accent || '#4f46e5', color: theme.accent || '#4f46e5' };
     } else if (type === 'callout') {
-      item = { ...base, w: 320, h: 130, text: '강조 코멘트를 입력하세요', fontSize: 18, color: '#1e293b', bg: '#fef3c7', bold: false, align: 'left', valign: 'middle', borderRadius: 14, borderWidth: 2, borderColor: '#f59e0b' };
+      item = { ...base, w: 320, h: 130, text: opts.text ?? '강조 코멘트를 입력하세요', fontSize: 18, color: '#1e293b', bg: '#fef3c7', bold: false, align: 'left', valign: 'middle', borderRadius: 14, borderWidth: 2, borderColor: '#f59e0b' };
     } else if (type === 'chart') {
       item = {
-        ...base, x: 320 + offset, y: 150 + offset, w: 540, h: 320,
+        ...base,
+        x: Number.isFinite(opts.x) ? opts.x : 320 + offset,
+        y: Number.isFinite(opts.y) ? opts.y : 150 + offset,
+        w: 540, h: 320,
         chartType: opts.chartType || 'bar',
-        chartTitle: '자유 그래프 (우측에서 데이터 수정)',
-        labels: ['1Q', '2Q', '3Q', '4Q'],
-        values: [38, 62, 54, 88],
-        unit: '',
+        chartTitle: opts.chartTitle || '자유 그래프 (우측에서 데이터 수정)',
+        labels: Array.isArray(opts.labels) ? opts.labels : ['1Q', '2Q', '3Q', '4Q'],
+        values: Array.isArray(opts.values) ? opts.values : [38, 62, 54, 88],
+        unit: opts.unit || '',
         bg: theme.surface || '#ffffff', borderColor: theme.border || '#cbd5e1', borderWidth: 1, borderRadius: 14,
       };
     } else {
       return;
     }
+    if (Number.isFinite(opts.w)) item.w = opts.w;
+    if (Number.isFinite(opts.h)) item.h = opts.h;
     sl.freeItems.push(item);
     state.selectedTarget = { kind: 'free', id: item.id };
     saveState();
