@@ -1423,7 +1423,9 @@
   function buildOfficePayload(modeOverride) {
     const mode = modeOverride || (typeof currentMode !== 'undefined' ? currentMode : 'word');
     const title = (document.getElementById('docTitleInput')?.value || 'NewtOffice').trim() || 'NewtOffice';
-    let wordHtml = document.getElementById('wordPageEditor')?.innerHTML || '';
+    let wordHtml = typeof root.getCleanWordHtml === 'function'
+      ? root.getCleanWordHtml()
+      : (document.getElementById('wordPageEditor')?.innerHTML || '');
     if (mode === 'draft' && root.NewtDraftPlanner && typeof root.NewtDraftPlanner.buildExportDocumentBody === 'function') {
       wordHtml = root.NewtDraftPlanner.buildExportDocumentBody('both');
     }

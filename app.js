@@ -3017,8 +3017,11 @@ function initWordEngine() {
 
   if (typeof ResizeObserver !== 'undefined' && editor) {
     let guideRaf = 0;
+    let lastW = editor.clientWidth;
     new ResizeObserver(() => {
-      if (guideRaf) return;
+      if (isLayoutingWordPages || guideRaf) return;
+      if (Math.abs(editor.clientWidth - lastW) < 2) return;
+      lastW = editor.clientWidth;
       guideRaf = requestAnimationFrame(() => {
         guideRaf = 0;
         updateWordPageGuides();
@@ -3031,50 +3034,178 @@ function initWordEngine() {
   requestAnimationFrame(() => updateWordPageGuides());
 }
 
+let isLayoutingWordPages = false;
+
+function getCleanWordHtml() {
+  const editor = document.getElementById('wordPageEditor');
+  if (!editor) return '';
+  const clone = editor.cloneNode(true);
+  clone.querySelectorAll('[data-page-push]').forEach((el) => {
+    const orig = el.dataset.origMt || '';
+    if (orig) el.style.marginTop = orig;
+    else el.style.removeProperty('margin-top');
+    el.removeAttribute('data-page-push');
+    el.removeAttribute('data-orig-mt');
+  });
+  clone.querySelectorAll('[data-page-break-pad]').forEach((el) => {
+    const orig = el.dataset.origMb || '';
+    if (orig) el.style.marginBottom = orig;
+    else el.style.removeProperty('margin-bottom');
+    el.removeAttribute('data-page-break-pad');
+    el.removeAttribute('data-orig-mb');
+  });
+  return clone.innerHTML;
+}
+window.getCleanWordHtml = getCleanWordHtml;
+
 function getWordPageHeightPx() {
   const editor = document.getElementById('wordPageEditor');
   const isLandscape = editor?.dataset.orientation === 'landscape';
   if (window.innerWidth <= 768 && editor) {
     const w = Math.max(260, editor.clientWidth || 360);
-    return Math.max(420, Math.round(w * (isLandscape ? 0.7071 : 1.4142)));
+    return Math.max(460, Math.round(w * (isLandscape ? 0.7071 : 1.4142)));
   }
   return isLandscape ? 793.7 : 1122.5;
 }
 
 function updateWordPageGuides() {
+  if (isLayoutingWordPages) return;
   const editor = document.getElementById('wordPageEditor');
   const guides = document.getElementById('wordPageGuides');
   const scrollEl = document.getElementById('wordScrollContainer');
   if (!editor || !guides) return;
 
-  const pageH = getWordPageHeightPx();
-  const contentH = Math.max(editor.scrollHeight || 0, pageH);
-  const totalPages = Math.max(1, Math.ceil((contentH - 6) / pageH));
+  isLayoutingWordPages = true;
+  try {
+    const isMobile = window.innerWidth <= 768;
+    const pageH = getWordPageHeightPx();
+    const gapH = isMobile ? 18 : 26;
+    const stride = pageH + gapH;
+    const cs = getComputedStyle(editor);
+    const rawPad = parseFloat(cs.paddingTop) || (isMobile ? 28 : 83);
+    const marginV = isMobile
+      ? Math.max(24, Math.min(48, rawPad))
+      : Math.max(52, Math.min(130, rawPad));
+    const usableH = Math.max(180, pageH - 2 * marginV);
 
-  let html = '';
-  for (let i = 1; i < totalPages; i++) {
-    const topPx = Math.round(i * pageH);
-    html += `<div class="word-page-gap" style="top:${topPx}px;"><span class="word-page-gap-pill">페이지 ${i + 1} / ${totalPages}</span></div>`;
-  }
-  if (guides.dataset.sig !== `${totalPages}:${Math.round(pageH)}`) {
-    guides.innerHTML = html;
-    guides.dataset.sig = `${totalPages}:${Math.round(pageH)}`;
-  }
+    // 1. Clear previous transient pagination pushes
+    editor.querySelectorAll('[data-page-push]').forEach((el) => {
+      const orig = el.dataset.origMt || '';
+      if (orig) el.style.marginTop = orig;
+      else el.style.removeProperty('margin-top');
+      delete el.dataset.pagePush;
+      delete el.dataset.origMt;
+    });
+    editor.querySelectorAll('[data-page-break-pad]').forEach((el) => {
+      const orig = el.dataset.origMb || '';
+      if (orig) el.style.marginBottom = orig;
+      else el.style.removeProperty('margin-bottom');
+      delete el.dataset.pageBreakPad;
+      delete el.dataset.origMb;
+    });
+    editor.style.minHeight = '';
 
-  if (currentMode === 'word') {
-    const scale = Math.max(0.4, (workspaceZoom || 100) / 100);
-    const curPage = scrollEl
-      ? Math.min(totalPages, Math.max(1, Math.floor(((scrollEl.scrollTop / scale) + pageH * 0.25) / pageH) + 1))
-      : 1;
-    const ready = document.getElementById('statusReadyText');
-    if (ready) ready.textContent = `페이지 ${curPage} / ${totalPages}`;
+    // 2. Walk direct element children and push elements past bottom margin + gap + next top margin
+    let currentPage = 0;
+    const children = Array.from(editor.children);
+    let maxBottom = marginV;
+
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i];
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.offsetHeight === 0 && !el.classList.contains('word-manual-page-break')) continue;
+
+      const top = el.offsetTop;
+      const h = el.offsetHeight;
+      const bot = top + h;
+      let p = Math.max(currentPage, Math.floor(top / stride));
+      let pageContentTop = p * stride + marginV;
+      let pageContentBottom = p * stride + pageH - marginV;
+
+      // Ensure element never sits inside the top margin band of page p
+      if (top < pageContentTop && p > 0) {
+        const pushPx = Math.ceil(pageContentTop - top);
+        if (pushPx > 0) {
+          el.dataset.origMt = el.style.marginTop || '';
+          el.dataset.pagePush = '1';
+          const curMt = parseFloat(getComputedStyle(el).marginTop) || 0;
+          el.style.marginTop = `${curMt + pushPx}px`;
+        }
+      }
+
+      if (el.classList.contains('word-manual-page-break')) {
+        const nextPageTop = (p + 1) * stride + marginV;
+        const padPx = Math.ceil(nextPageTop - (el.offsetTop + el.offsetHeight));
+        if (padPx > 0) {
+          el.dataset.origMb = el.style.marginBottom || '';
+          el.dataset.pageBreakPad = '1';
+          const curMb = parseFloat(getComputedStyle(el).marginBottom) || 0;
+          el.style.marginBottom = `${curMb + padPx}px`;
+        }
+        currentPage = p + 1;
+        maxBottom = Math.max(maxBottom, nextPageTop);
+        continue;
+      }
+
+      // Check updated position against page bottom margin
+      const curTop = el.offsetTop;
+      const curBot = curTop + el.offsetHeight;
+      p = Math.max(currentPage, Math.floor(curTop / stride));
+      pageContentTop = p * stride + marginV;
+      pageContentBottom = p * stride + pageH - marginV;
+
+      if (curBot > pageContentBottom) {
+        // Push whole block/table onto next page if it fits on one page,
+        // or if it starts past 25% down the current page (prevents huge orphaned bottom clipping)
+        if (el.offsetHeight <= usableH || (curTop - pageContentTop) > usableH * 0.25) {
+          const targetTop = (p + 1) * stride + marginV;
+          const pushPx = Math.ceil(targetTop - curTop);
+          if (pushPx > 0) {
+            const existingOrig = el.dataset.pagePush === '1' ? el.dataset.origMt : (el.style.marginTop || '');
+            el.dataset.origMt = existingOrig || '';
+            el.dataset.pagePush = '1';
+            const curMt = parseFloat(getComputedStyle(el).marginTop) || 0;
+            el.style.marginTop = `${curMt + pushPx}px`;
+            currentPage = p + 1;
+          }
+        }
+      }
+
+      maxBottom = Math.max(maxBottom, el.offsetTop + el.offsetHeight);
+    }
+
+    const totalPages = Math.max(1, Math.ceil((maxBottom + marginV + gapH - 4) / stride));
+    const finalHeight = Math.round(totalPages * stride - gapH);
+    editor.style.minHeight = `${finalHeight}px`;
+
+    // 3. Render desk-colored separator bands between A4 pages (top-aligned, zero overlap with margins)
+    let html = '';
+    for (let p = 0; p < totalPages - 1; p++) {
+      const gapTop = Math.round(p * stride + pageH);
+      html += `<div class="word-page-gap" style="top:${gapTop}px;height:${gapH}px;"><span class="word-page-gap-pill">페이지 ${p + 2} / ${totalPages}</span></div>`;
+    }
+    const sig = `${totalPages}:${Math.round(pageH)}:${gapH}:${Math.round(marginV)}`;
+    if (guides.dataset.sig !== sig) {
+      guides.innerHTML = html;
+      guides.dataset.sig = sig;
+    }
+
+    if (currentMode === 'word') {
+      const scale = Math.max(0.4, (workspaceZoom || 100) / 100);
+      const curPage = scrollEl
+        ? Math.min(totalPages, Math.max(1, Math.floor(((scrollEl.scrollTop / scale) + pageH * 0.3) / stride) + 1))
+        : 1;
+      const ready = document.getElementById('statusReadyText');
+      if (ready) ready.textContent = `페이지 ${curPage} / ${totalPages}`;
+    }
+  } finally {
+    requestAnimationFrame(() => { isLayoutingWordPages = false; });
   }
 }
 
 function saveWordState() {
-  const editor = document.getElementById('wordPageEditor');
   try {
-    localStorage.setItem(STORAGE_KEYS.WORD_HTML, editor.innerHTML);
+    localStorage.setItem(STORAGE_KEYS.WORD_HTML, getCleanWordHtml());
   } catch (err) {
     console.warn('Word localStorage quota exceeded:', err);
   }
@@ -3586,7 +3717,7 @@ async function importDocxFile(file) {
 }
 
 function exportWordDoc() {
-  const content = document.getElementById('wordPageEditor').innerHTML;
+  const content = getCleanWordHtml();
   const title = getCleanDocTitle();
   const fullWordHtml = `
     <html xmlns:o='urn:schemas-microsoft-com:office:office'
@@ -3601,7 +3732,8 @@ function exportWordDoc() {
         .word-table-scroll { width: 100%; margin: 10px 0; }
         table:not(.docx-tbl) { width: 100%; border-collapse: collapse; margin: 12px 0; }
         table:not(.docx-tbl) th, table:not(.docx-tbl) td { border: 1px solid #64748b; padding: 6px 8px; }
-        table:not(.docx-tbl) th { background-color: #f1f5f9; font-weight: bold; }
+        table:not(.docx-tbl) th { font-weight: bold; }
+        table:not(.docx-tbl) tr:not([style*="background"]) > th:not([style*="background"]) { background-color: #f1f5f9; }
         table.docx-tbl { width: 100%; border-collapse: collapse; margin: 10px 0; }
         table.docx-tbl td, table.docx-tbl th { border: none; vertical-align: top; }
         .docx-p { margin: 0 0 6pt 0; }

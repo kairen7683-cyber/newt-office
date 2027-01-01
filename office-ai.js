@@ -877,7 +877,9 @@
         const mode = typeof currentMode !== 'undefined' ? currentMode : 'excel';
         const titleEl = document.getElementById('docTitleInput');
         const wordEl = document.getElementById('wordPageEditor');
-        let wordHtml = wordEl ? wordEl.innerHTML : '';
+        let wordHtml = typeof window.getCleanWordHtml === 'function'
+          ? window.getCleanWordHtml()
+          : (wordEl ? wordEl.innerHTML : '');
         if (mode === 'draft' && window.NewtDraftPlanner && typeof window.NewtDraftPlanner.buildExportDocumentBody === 'function') {
           wordHtml = window.NewtDraftPlanner.buildExportDocumentBody('both');
         }
@@ -2838,7 +2840,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v24';
+        const key = 'newtoffice_sw_reloaded_v25';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');

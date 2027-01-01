@@ -1470,15 +1470,15 @@ body.ribbon-collapsed .ribbon-collapse-btn {
   position: absolute;
   left: -2px;
   right: -2px;
-  height: 22px;
+  height: 26px;
   background: #e1dfdd;
-  border-top: 1px solid #b8b5b2;
-  border-bottom: 1px solid #b8b5b2;
-  box-shadow: inset 0 3px 5px -3px rgba(0, 0, 0, 0.14), inset 0 -3px 5px -3px rgba(0, 0, 0, 0.08);
+  border-top: 1px solid #bdbab6;
+  border-bottom: 1px solid #bdbab6;
+  box-shadow: inset 0 4px 6px -4px rgba(0, 0, 0, 0.2), inset 0 -4px 6px -4px rgba(0, 0, 0, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: translateY(-50%);
+  transform: none;
 }
 
 .word-page-gap-pill {
@@ -1626,8 +1626,11 @@ body.ribbon-collapsed .ribbon-collapse-btn {
 }
 
 .word-a4-page table:not(.docx-tbl) th {
-  background: #f3f2f1;
   font-weight: 700;
+}
+
+.word-a4-page table:not(.docx-tbl) tr:not([style*="background"]) > th:not([style*="background"]) {
+  background: #f3f2f1;
 }
 
 .word-table-scroll {
