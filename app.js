@@ -15,12 +15,33 @@ let selectedCol = 0;
 let editingCellInput = null;
 let excelClipboard = null;
 let showExcelGridlines = true;
+let showExcelHeaders = true;
+let freezeExcelTopRow = false;
+let excelShowFormulas = false;
+let excelFilterEnabled = false;
+let excelFilterCol = -1;
+let excelFilterValue = '';
+let excelFormatPainterStyle = null;
 
 // ==================== PPT STATE ====================
 let pptDeck = [];
 let currentSlideIndex = 0;
 let selectedElementId = null;
 let presentationIndex = 0;
+let pptUndoStack = [];
+let pptRedoStack = [];
+let pptClipboard = null;
+let pptShowSlideNumbers = false;
+let pptFooterText = '';
+let pptAspectRatio = '16:9';
+let pptPresenterTimerId = null;
+let pptPresenterStartTs = 0;
+let pptLaserMode = false;
+let pptShowPresNotes = false;
+
+// ==================== FIND & REPLACE STATE ====================
+let findReplaceMode = 'excel';
+let findReplaceCursor = { r: 0, c: -1, wordIdx: 0 };
 
 // LocalStorage Keys
 const STORAGE_KEYS = {
@@ -132,6 +153,8 @@ function handleUndo() {
     window.ExcelUndoManager.undo();
   } else if (currentMode === 'word') {
     execWordCmd('undo');
+  } else if (currentMode === 'ppt') {
+    undoPpt();
   } else {
     document.execCommand('undo');
   }
@@ -142,6 +165,8 @@ function handleRedo() {
     window.ExcelUndoManager.redo();
   } else if (currentMode === 'word') {
     execWordCmd('redo');
+  } else if (currentMode === 'ppt') {
+    redoPpt();
   } else {
     document.execCommand('redo');
   }
@@ -191,12 +216,13 @@ function switchOfficeMode(mode) {
     layoutTabLabel.textContent = '레이아웃';
     specialTabLabel.textContent = '검토 및 인쇄';
     updateWordCounters();
+    requestAnimationFrame(() => updateWordPageGuides());
   } else if (mode === 'ppt') {
     brandEl.textContent = 'PowerPoint';
     extEl.textContent = '.pptx';
     dlLabel.textContent = '.pptx 저장';
-    layoutTabLabel.textContent = '디자인 테마';
-    specialTabLabel.textContent = '슬라이드 쇼';
+    layoutTabLabel.textContent = '디자인';
+    specialTabLabel.textContent = '전환 · 쇼';
     renderPptWorkspace();
   } else if (mode === 'draft') {
     brandEl.textContent = '기안';
@@ -292,13 +318,21 @@ function setWorkspaceZoom(val) {
 
   const scale = workspaceZoom / 100;
   const excelTable = document.getElementById('excelGridTable');
+  const wordStage = document.getElementById('wordPagesStage');
   const wordPage = document.getElementById('wordPageEditor');
   const pptStage = document.getElementById('pptSlideStage');
 
   if (excelTable) {
     excelTable.style.zoom = `${workspaceZoom}%`;
   }
-  if (wordPage) {
+  if (wordStage) {
+    wordStage.style.zoom = `${workspaceZoom}%`;
+    if (wordPage) {
+      wordPage.style.zoom = '';
+      wordPage.style.transform = '';
+    }
+    if (typeof updateWordPageGuides === 'function') updateWordPageGuides();
+  } else if (wordPage) {
     wordPage.style.zoom = `${workspaceZoom}%`;
     wordPage.style.transform = '';
   }
@@ -1281,8 +1315,18 @@ function insertAutocompletedFunction(fnName, sampleSyntax) {
 }
 
 function formatCellNumberOrText(cell, val) {
+  if (excelShowFormulas && cell && typeof cell.raw === 'string' && cell.raw.startsWith('=')) {
+    return cell.raw;
+  }
   if (val === '' || val === null || val === undefined) return '';
   if (typeof val === 'number') {
+    if (cell && typeof cell.decimals === 'number') {
+      const d = Math.max(0, Math.min(6, cell.decimals));
+      const formatted = val.toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d });
+      if (cell.numFmt === 'currency') return '₩ ' + formatted;
+      if (cell.numFmt === 'percent') return formatted + '%';
+      return cell.comma === false ? val.toFixed(d) : formatted;
+    }
     if (cell && (cell.numFmtCode || (typeof cell.numFmtId === 'number' && cell.numFmtId > 0)) && window.XlsxStyleEngine) {
       return window.XlsxStyleEngine.formatValueWithNumFmt(val, cell.numFmtCode, cell.numFmtId);
     }
@@ -1381,6 +1425,8 @@ function renderExcelGrid() {
   if (!sheet || !table) return;
 
   table.classList.toggle('hide-gridlines', !showExcelGridlines);
+  table.classList.toggle('hide-headers', !showExcelHeaders);
+  table.classList.toggle('freeze-top-row', freezeExcelTopRow);
 
   // Per-render memoization avoids double-evaluating cells across width calculation and body rendering
   const evalCache = new Map();
@@ -1460,6 +1506,10 @@ function renderExcelGrid() {
 
   const rowHeights = sheet.rowHeights || {};
   for (let r = 0; r < sheet.rows; r++) {
+    if (excelFilterEnabled && excelFilterCol >= 0 && excelFilterValue && r > 0) {
+      const fv = String(getEval(r, excelFilterCol) ?? '').toLowerCase();
+      if (!fv.includes(excelFilterValue.toLowerCase())) continue;
+    }
     const rowActiveCls = r === selectedRow ? 'active-header' : '';
     const rhStyle = rowHeights[r] ? ` style="height:${rowHeights[r]}px"` : '';
     html += `<tr${rhStyle}><th class="row-header ${rowActiveCls}" data-row="${r}">${r + 1}</th>`;
@@ -1512,9 +1562,20 @@ function renderExcelGrid() {
       }
 
       const hasFormula = cell && String(cell.raw).startsWith('=');
-      const titleAttr = hasFormula ? `title="수식: ${escapeHtml(cell.raw)}"` : '';
+      const hasNote = cell && cell.note;
+      const titleParts = [];
+      if (hasFormula) titleParts.push(`수식: ${cell.raw}`);
+      if (hasNote) titleParts.push(`메모: ${cell.note}`);
+      const titleAttr = titleParts.length ? `title="${escapeHtml(titleParts.join(' | '))}"` : '';
+      const filterBtn = (excelFilterEnabled && r === 0)
+        ? `<button type="button" class="excel-filter-btn" onclick="event.stopPropagation(); promptExcelColumnFilter(${c});" title="열 필터">▾</button>`
+        : '';
 
-      html += `<td class="excel-cell ${isSelected ? 'selected-cell' : ''}" data-r="${r}" data-c="${c}"${mergeAttrs} style="${styleStr}" ${titleAttr}>${escapeHtml(disp)}</td>`;
+      const cellInner = (cell && cell.link)
+        ? `<a href="${escapeHtml(cell.link)}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;">${escapeHtml(disp)}</a>`
+        : escapeHtml(disp);
+
+      html += `<td class="excel-cell ${isSelected ? 'selected-cell' : ''}" data-r="${r}" data-c="${c}"${mergeAttrs} style="${styleStr}${hasNote ? 'border-top:2px solid #f59e0b;' : ''}" ${titleAttr}>${cellInner}${filterBtn}</td>`;
     }
     html += '</tr>';
   }
@@ -1536,6 +1597,10 @@ function renderExcelGrid() {
     }
     if (editingCellInput && (r !== selectedRow || c !== selectedCol)) {
       commitInlineCellEdit();
+    }
+    if (excelFormatPainterStyle) {
+      applyExcelFormatPainterTo(r, c);
+      return;
     }
     selectExcelCell(r, c);
   };
@@ -1704,11 +1769,13 @@ function formatSelectedExcelCells(prop, value) {
   if (prop === 'bold') cell.bold = !cell.bold;
   else if (prop === 'italic') cell.italic = !cell.italic;
   else if (prop === 'underline') cell.underline = !cell.underline;
+  else if (prop === 'strike') cell.strike = !cell.strike;
   else if (prop === 'border') cell.border = !cell.border;
   else if (prop === 'wrapText') cell.wrapText = !cell.wrapText;
   else if (prop === 'font') cell.font = value;
   else if (prop === 'fontSize') cell.fontSize = value;
   else if (prop === 'align') cell.align = value;
+  else if (prop === 'vAlign') cell.vAlign = value;
   else if (prop === 'color') cell.color = value;
   else if (prop === 'bg') cell.bg = value;
   else if (prop === 'comma') cell.comma = cell.comma === false ? true : false;
@@ -1872,7 +1939,537 @@ function insertTodayInExcel() {
 
 function toggleExcelGridlines() {
   showExcelGridlines = !showExcelGridlines;
+  document.getElementById('excelGridToggleBtn')?.classList.toggle('active-toggle', showExcelGridlines);
   renderExcelGrid();
+}
+
+function toggleExcelHeaders() {
+  showExcelHeaders = !showExcelHeaders;
+  document.getElementById('excelHeaderToggleBtn')?.classList.toggle('active-toggle', showExcelHeaders);
+  renderExcelGrid();
+  showToast(showExcelHeaders ? '행/열 머리글 표시' : '행/열 머리글 숨김');
+}
+
+function toggleExcelFreezeTopRow() {
+  freezeExcelTopRow = !freezeExcelTopRow;
+  document.getElementById('excelFreezeBtn')?.classList.toggle('active-toggle', freezeExcelTopRow);
+  renderExcelGrid();
+  showToast(freezeExcelTopRow ? '첫 행 틀 고정이 활성화되었습니다.' : '틀 고정이 해제되었습니다.');
+}
+
+function toggleExcelShowFormulas() {
+  excelShowFormulas = !excelShowFormulas;
+  document.getElementById('excelShowFormulasBtn')?.classList.toggle('active-toggle', excelShowFormulas);
+  renderExcelGrid();
+  showToast(excelShowFormulas ? '수식 텍스트 표시 모드' : '계산 결과 표시 모드');
+}
+
+function toggleExcelFormatPainter() {
+  const btn = document.getElementById('excelFormatPainterBtn');
+  if (excelFormatPainterStyle) {
+    excelFormatPainterStyle = null;
+    btn?.classList.remove('active-toggle');
+    showToast('서식 복사가 해제되었습니다.');
+    return;
+  }
+  const src = getCellObj(getActiveSheet(), selectedRow, selectedCol) || {};
+  excelFormatPainterStyle = {
+    bold: src.bold, italic: src.italic, underline: src.underline, strike: src.strike,
+    font: src.font, fontSize: src.fontSize, color: src.color, bg: src.bg,
+    border: src.border, align: src.align, vAlign: src.vAlign, wrapText: src.wrapText,
+    numFmt: src.numFmt, comma: src.comma, decimals: src.decimals,
+  };
+  btn?.classList.add('active-toggle');
+  showToast('서식이 복사되었습니다. 적용할 셀을 클릭하세요.');
+}
+
+function applyExcelFormatPainterTo(r, c) {
+  if (!excelFormatPainterStyle) return;
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  const sheet = getActiveSheet();
+  const key = `${r},${c}`;
+  if (!sheet.cells[key]) sheet.cells[key] = { raw: '', comma: true };
+  Object.assign(sheet.cells[key], excelFormatPainterStyle);
+  excelFormatPainterStyle = null;
+  document.getElementById('excelFormatPainterBtn')?.classList.remove('active-toggle');
+  selectExcelCell(r, c);
+  saveExcelState();
+  renderExcelGrid();
+  showToast(`${cellCoordToAddr(r, c)} 셀에 서식이 적용되었습니다.`);
+}
+
+function nudgeExcelFontSize(delta) {
+  const cell = getCellObj(getActiveSheet(), selectedRow, selectedCol);
+  const cur = parseFloat(cell?.fontSize || '12.5') || 12.5;
+  const next = Math.max(9, Math.min(32, cur + delta));
+  formatSelectedExcelCells('fontSize', `${next}px`);
+}
+
+function adjustExcelDecimals(delta) {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  const sheet = getActiveSheet();
+  const key = `${selectedRow},${selectedCol}`;
+  if (!sheet.cells[key]) sheet.cells[key] = { raw: '', comma: true };
+  const cell = sheet.cells[key];
+  const cur = typeof cell.decimals === 'number' ? cell.decimals : 0;
+  cell.decimals = Math.max(0, Math.min(6, cur + delta));
+  saveExcelState();
+  renderExcelGrid();
+}
+
+function deleteExcelColAtCursor() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  const sheet = getActiveSheet();
+  const deletedCol = selectedCol;
+  const newCells = {};
+  Object.keys(sheet.cells).forEach((k) => {
+    const [r, c] = k.split(',').map(Number);
+    if (c < deletedCol) newCells[k] = sheet.cells[k];
+    else if (c > deletedCol) newCells[`${r},${c - 1}`] = sheet.cells[k];
+  });
+  sheet.cells = newCells;
+  sheet.cols = Math.max(5, sheet.cols - 1);
+  selectedCol = Math.max(0, Math.min(sheet.cols - 1, selectedCol));
+  invalidateHyperFormulaCache();
+  saveExcelState();
+  renderExcelGrid();
+  updateExcelFormulaBarAndStats();
+  showToast(`${colIdxToName(deletedCol)}열이 삭제되었습니다.`);
+}
+
+function autoFitExcelColumn() {
+  const sheet = getActiveSheet();
+  let maxW = 90;
+  for (let r = 0; r < Math.min(sheet.rows, 100); r++) {
+    const disp = formatDisplayValue(sheet, r, selectedCol);
+    if (disp) maxW = Math.max(maxW, Math.round(estimateTextVisualWidth(disp) * 9 + 30));
+  }
+  if (!sheet.colWidths) sheet.colWidths = {};
+  sheet.colWidths[selectedCol] = Math.min(420, maxW);
+  saveExcelState();
+  renderExcelGrid();
+  showToast(`${colIdxToName(selectedCol)}열 너비가 자동 조정되었습니다.`);
+}
+
+function toggleExcelMergePrompt() {
+  const sheet = getActiveSheet();
+  if (!sheet.merges) sheet.merges = [];
+  const existingIdx = sheet.merges.findIndex((m) =>
+    selectedRow >= m.r1 && selectedRow <= m.r2 && selectedCol >= m.c1 && selectedCol <= m.c2
+  );
+  if (existingIdx !== -1) {
+    sheet.merges.splice(existingIdx, 1);
+    saveExcelState();
+    renderExcelGrid();
+    showToast('선택된 병합이 해제되었습니다.');
+    return;
+  }
+  const defRange = `${colIdxToName(selectedCol)}${selectedRow + 1}:${colIdxToName(Math.min(sheet.cols - 1, selectedCol + 1))}${selectedRow + 1}`;
+  const input = prompt('병합할 셀 범위를 입력하세요 (예: A1:C1):', defRange);
+  if (!input) return;
+  const m = input.trim().toUpperCase().match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/);
+  if (!m) {
+    showToast('올바른 범위 형식(예: A1:C1)을 입력해 주세요.');
+    return;
+  }
+  const letterToIdx = (s) => s.split('').reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+  const c1 = Math.min(letterToIdx(m[1]), letterToIdx(m[3]));
+  const c2 = Math.max(letterToIdx(m[1]), letterToIdx(m[3]));
+  const r1 = Math.min(parseInt(m[2], 10) - 1, parseInt(m[4], 10) - 1);
+  const r2 = Math.max(parseInt(m[2], 10) - 1, parseInt(m[4], 10) - 1);
+  sheet.merges.push({ r1: Math.max(0, r1), c1: Math.max(0, c1), r2, c2 });
+  saveExcelState();
+  renderExcelGrid();
+  showToast(`${m[1]}${m[2]}:${m[3]}${m[4]} 범위가 병합되었습니다.`);
+}
+
+function toggleExcelFilter() {
+  excelFilterEnabled = !excelFilterEnabled;
+  if (!excelFilterEnabled) {
+    excelFilterCol = -1;
+    excelFilterValue = '';
+  }
+  document.getElementById('excelFilterBtn')?.classList.toggle('active-toggle', excelFilterEnabled);
+  renderExcelGrid();
+  showToast(excelFilterEnabled ? '1행에 필터 버튼(▾)이 활성화되었습니다.' : '필터가 해제되었습니다.');
+}
+
+function promptExcelColumnFilter(colIdx) {
+  const val = prompt(`${colIdxToName(colIdx)}열 필터 검색어 (비워두면 필터 해제):`, excelFilterCol === colIdx ? excelFilterValue : '');
+  if (val === null) return;
+  excelFilterCol = val.trim() ? colIdx : -1;
+  excelFilterValue = val.trim();
+  renderExcelGrid();
+}
+
+function applyExcelConditionalFormat() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  const sheet = getActiveSheet();
+  let count = 0;
+  for (let r = 1; r < sheet.rows; r++) {
+    const val = evaluateCellValue(sheet, r, selectedCol);
+    if (typeof val !== 'number') continue;
+    const key = `${r},${selectedCol}`;
+    if (!sheet.cells[key]) sheet.cells[key] = { raw: String(val), comma: true };
+    if (val < 0) {
+      sheet.cells[key].bg = '#fee2e2';
+      sheet.cells[key].color = '#991b1b';
+    } else if (val > 0) {
+      sheet.cells[key].bg = '#dcfce7';
+      sheet.cells[key].color = '#166534';
+    }
+    count++;
+  }
+  saveExcelState();
+  renderExcelGrid();
+  showToast(`${colIdxToName(selectedCol)}열 숫자 ${count}개에 조건부 서식(음수 빨강/양수 초록)을 적용했습니다.`);
+}
+
+function duplicateActiveExcelSheet() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  const src = getActiveSheet();
+  const copy = JSON.parse(JSON.stringify(src));
+  copy.name = `${src.name}_복사`;
+  excelSheets.splice(activeSheetIdx + 1, 0, copy);
+  activeSheetIdx++;
+  invalidateHyperFormulaCache();
+  saveExcelState();
+  renderExcelWorkspace();
+  showToast(`'${copy.name}' 시트가 복제되었습니다.`);
+}
+
+function insertNowInExcel() {
+  const now = new Date();
+  const str = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+  setCellRawValue(selectedRow, selectedCol, str, true);
+}
+
+function insertExcelNote() {
+  const sheet = getActiveSheet();
+  const key = `${selectedRow},${selectedCol}`;
+  const cur = sheet.cells[key]?.note || '';
+  const note = prompt('셀 메모 입력 (비워두면 삭제):', cur);
+  if (note === null) return;
+  if (!sheet.cells[key]) sheet.cells[key] = { raw: '', comma: true };
+  if (note.trim()) sheet.cells[key].note = note.trim();
+  else delete sheet.cells[key].note;
+  saveExcelState();
+  renderExcelGrid();
+}
+
+function insertExcelLink() {
+  const url = prompt('연결할 URL을 입력하세요:', 'https://');
+  if (!url || url === 'https://') return;
+  const sheet = getActiveSheet();
+  const key = `${selectedRow},${selectedCol}`;
+  if (!sheet.cells[key]) sheet.cells[key] = { raw: url, comma: true };
+  if (!sheet.cells[key].raw) sheet.cells[key].raw = url;
+  sheet.cells[key].link = url.trim();
+  saveExcelState();
+  renderExcelGrid();
+}
+
+function removeExcelDuplicateRows() {
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  const sheet = getActiveSheet();
+  const seen = new Set();
+  const kept = [];
+  let maxR = 0;
+  Object.keys(sheet.cells).forEach((k) => {
+    const r = Number(k.split(',')[0]);
+    if (r > maxR) maxR = r;
+  });
+  let removed = 0;
+  for (let r = 0; r <= maxR; r++) {
+    const rowObj = {};
+    const sigParts = [];
+    let any = false;
+    for (let c = 0; c < sheet.cols; c++) {
+      const cell = sheet.cells[`${r},${c}`];
+      if (cell) {
+        rowObj[c] = cell;
+        if (String(cell.raw || '').trim()) any = true;
+      }
+      sigParts.push(String(cell?.raw ?? '').trim());
+    }
+    if (!any) continue;
+    const sig = sigParts.join('||');
+    if (r > 0 && seen.has(sig)) { removed++; continue; }
+    seen.add(sig);
+    kept.push(rowObj);
+  }
+  const newCells = {};
+  kept.forEach((rowObj, idx) => {
+    Object.keys(rowObj).forEach((c) => { newCells[`${idx},${c}`] = rowObj[c]; });
+  });
+  sheet.cells = newCells;
+  invalidateHyperFormulaCache();
+  saveExcelState();
+  renderExcelGrid();
+  showToast(`중복 행 ${removed}개를 제거했습니다.`);
+}
+
+function splitExcelTextToColumns() {
+  const sheet = getActiveSheet();
+  const cell = getCellObj(sheet, selectedRow, selectedCol);
+  if (!cell || !cell.raw) {
+    showToast('분리할 텍스트가 있는 셀을 선택하세요.');
+    return;
+  }
+  const delim = prompt('구분 기호를 입력하세요 (예: , 또는 / 또는 공백):', ',');
+  if (delim === null) return;
+  const parts = String(cell.raw).split(delim || ' ').map((s) => s.trim());
+  if (parts.length < 2) {
+    showToast('구분 기호로 분리된 항목이 없습니다.');
+    return;
+  }
+  if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+  parts.forEach((p, idx) => {
+    const tc = selectedCol + idx;
+    if (tc >= sheet.cols) sheet.cols = tc + 1;
+    sheet.cells[`${selectedRow},${tc}`] = { raw: p, comma: true };
+  });
+  invalidateHyperFormulaCache();
+  saveExcelState();
+  renderExcelGrid();
+  showToast(`${parts.length}개 열로 분리했습니다.`);
+}
+
+function recalculateExcelSheet() {
+  invalidateHyperFormulaCache();
+  renderExcelGrid();
+  updateExcelFormulaBarAndStats();
+  showToast('시트 수식을 모두 재계산했습니다.');
+}
+
+/* ---- Excel SVG Chart Modal ---- */
+function openExcelChartModal(type = 'bar') {
+  const modal = document.getElementById('excelChartModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  renderExcelChartModal(type);
+}
+
+function closeExcelChartModal() {
+  document.getElementById('excelChartModal')?.classList.add('hidden');
+}
+
+function renderExcelChartModal(type = 'bar') {
+  const host = document.getElementById('excelChartSvgHost');
+  const meta = document.getElementById('excelChartMeta');
+  if (!host) return;
+  ['bar', 'line', 'pie'].forEach((t) => {
+    document.getElementById(`xlChartType${t[0].toUpperCase() + t.slice(1)}`)?.classList.toggle('primary', t === type);
+  });
+
+  const sheet = getActiveSheet();
+  const labels = [];
+  const values = [];
+  let maxR = 0;
+  Object.keys(sheet.cells).forEach((k) => { maxR = Math.max(maxR, Number(k.split(',')[0])); });
+
+  // Detect label col (col 0) and first numeric col (prefer selectedCol if numeric)
+  let valCol = -1;
+  const candidateCols = [selectedCol, 2, 3, 1, 4];
+  for (const cc of candidateCols) {
+    if (cc < 0 || cc >= sheet.cols) continue;
+    let numCount = 0;
+    for (let r = 1; r <= Math.min(maxR, 20); r++) {
+      if (typeof evaluateCellValue(sheet, r, cc) === 'number') numCount++;
+    }
+    if (numCount > 0) { valCol = cc; break; }
+  }
+  if (valCol === -1) {
+    host.innerHTML = '<div style="color:#64748b;font-size:13px;">차트를 그릴 숫자 데이터 열을 찾지 못했습니다.</div>';
+    return;
+  }
+  for (let r = 1; r <= Math.min(maxR, 14); r++) {
+    const lbl = String(evaluateCellValue(sheet, r, 0) ?? '').trim();
+    const v = evaluateCellValue(sheet, r, valCol);
+    if (typeof v === 'number' && lbl && !lbl.includes('합계') && !lbl.includes('총계')) {
+      labels.push(lbl.slice(0, 12));
+      values.push(v);
+    }
+  }
+  if (!values.length) {
+    host.innerHTML = '<div style="color:#64748b;font-size:13px;">유효한 항목/숫자 행이 부족합니다.</div>';
+    return;
+  }
+  if (meta) meta.textContent = `기준: A열(항목) · ${colIdxToName(valCol)}열(${String(evaluateCellValue(sheet, 0, valCol) || '값')})`;
+
+  const W = 600, H = 280, padL = 56, padR = 20, padT = 20, padB = 46;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const maxVal = Math.max(1, ...values.map((v) => Math.abs(v)));
+  const colors = ['#1e6b40', '#2b579a', '#b7472a', '#d97706', '#6d28d9', '#0891b2', '#be123c', '#059669'];
+
+  if (type === 'pie') {
+    const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    const cx = 190, cy = 140, rad = 104;
+    let angle = -Math.PI / 2;
+    let slices = '';
+    let legend = '';
+    values.forEach((v, i) => {
+      const frac = Math.max(0, v) / total;
+      const next = angle + frac * Math.PI * 2;
+      const x1 = cx + rad * Math.cos(angle), y1 = cy + rad * Math.sin(angle);
+      const x2 = cx + rad * Math.cos(next), y2 = cy + rad * Math.sin(next);
+      const large = frac > 0.5 ? 1 : 0;
+      const col = colors[i % colors.length];
+      slices += `<path d="M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${rad} ${rad} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+      if (i < 10) {
+        legend += `<rect x="340" y="${26 + i * 24}" width="12" height="12" rx="3" fill="${col}"/><text x="358" y="${36 + i * 24}" font-size="12" fill="#334155">${escapeHtml(labels[i])} (${Math.round(frac * 100)}%)</text>`;
+      }
+      angle = next;
+    });
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:620px;height:auto;">${slices}${legend}</svg>`;
+    return;
+  }
+
+  let body = `<line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#94a3b8"/>`;
+  if (type === 'bar') {
+    const bw = Math.max(14, (plotW / values.length) * 0.62);
+    const step = plotW / values.length;
+    values.forEach((v, i) => {
+      const bh = (Math.max(0, v) / maxVal) * plotH;
+      const x = padL + i * step + (step - bw) / 2;
+      const y = padT + plotH - bh;
+      body += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${colors[i % colors.length]}"/>`;
+      body += `<text x="${(x + bw / 2).toFixed(1)}" y="${Math.max(14, y - 5).toFixed(1)}" font-size="10" text-anchor="middle" fill="#1e293b">${Math.round(v).toLocaleString()}</text>`;
+      body += `<text x="${(x + bw / 2).toFixed(1)}" y="${padT + plotH + 18}" font-size="10" text-anchor="middle" fill="#475569">${escapeHtml(labels[i])}</text>`;
+    });
+  } else {
+    const step = values.length > 1 ? plotW / (values.length - 1) : plotW;
+    const pts = values.map((v, i) => `${(padL + i * step).toFixed(1)},${(padT + plotH - (Math.max(0, v) / maxVal) * plotH).toFixed(1)}`).join(' ');
+    body += `<polyline points="${pts}" fill="none" stroke="#1e6b40" stroke-width="3" stroke-linejoin="round"/>`;
+    values.forEach((v, i) => {
+      const x = padL + i * step;
+      const y = padT + plotH - (Math.max(0, v) / maxVal) * plotH;
+      body += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#1e6b40" stroke="#fff" stroke-width="2"/>`;
+      body += `<text x="${x.toFixed(1)}" y="${Math.max(14, y - 8).toFixed(1)}" font-size="10" text-anchor="middle" fill="#1e293b">${Math.round(v).toLocaleString()}</text>`;
+      body += `<text x="${x.toFixed(1)}" y="${padT + plotH + 18}" font-size="10" text-anchor="middle" fill="#475569">${escapeHtml(labels[i])}</text>`;
+    });
+  }
+  host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:620px;height:auto;">${body}</svg>`;
+}
+
+/* ---- Shared Find & Replace (Excel & Word) ---- */
+function openFindReplaceModal(mode) {
+  findReplaceMode = mode || (currentMode === 'word' ? 'word' : 'excel');
+  findReplaceCursor = { r: 0, c: -1, wordIdx: 0 };
+  const title = document.getElementById('findReplaceTitle');
+  if (title) title.textContent = findReplaceMode === 'word' ? 'Word 찾기 및 바꾸기' : 'Excel 찾기 및 바꾸기';
+  document.getElementById('findReplaceStatus').textContent = '';
+  document.getElementById('officeFindReplaceModal')?.classList.remove('hidden');
+  setTimeout(() => document.getElementById('findQueryInput')?.focus(), 40);
+}
+
+function closeFindReplaceModal() {
+  document.getElementById('officeFindReplaceModal')?.classList.add('hidden');
+}
+
+function runFindNext() {
+  const q = document.getElementById('findQueryInput')?.value || '';
+  const status = document.getElementById('findReplaceStatus');
+  if (!q) return;
+  if (findReplaceMode === 'excel') {
+    const sheet = getActiveSheet();
+    const keys = Object.keys(sheet.cells).sort((a, b) => {
+      const [r1, c1] = a.split(',').map(Number);
+      const [r2, c2] = b.split(',').map(Number);
+      return r1 !== r2 ? r1 - r2 : c1 - c2;
+    });
+    const ql = q.toLowerCase();
+    for (let pass = 0; pass < 2; pass++) {
+      for (const k of keys) {
+        const [r, c] = k.split(',').map(Number);
+        if (pass === 0 && (r < findReplaceCursor.r || (r === findReplaceCursor.r && c <= findReplaceCursor.c))) continue;
+        const val = String(sheet.cells[k]?.raw ?? '');
+        if (val.toLowerCase().includes(ql)) {
+          findReplaceCursor = { r, c, wordIdx: 0 };
+          selectExcelCell(r, c);
+          if (status) status.textContent = `찾음: ${cellCoordToAddr(r, c)} (${val.slice(0, 30)})`;
+          return;
+        }
+      }
+      findReplaceCursor = { r: 0, c: -1, wordIdx: 0 };
+    }
+    if (status) status.textContent = `'${q}' 검색 결과가 없습니다.`;
+  } else {
+    const ed = document.getElementById('wordPageEditor');
+    if (!ed) return;
+    ed.focus();
+    const found = window.find ? window.find(q, false, false, true, false, false, false) : false;
+    if (status) status.textContent = found ? `'${q}' 위치를 선택했습니다.` : `'${q}' 검색 결과가 없습니다.`;
+  }
+}
+
+function runReplaceOne() {
+  const q = document.getElementById('findQueryInput')?.value || '';
+  const rep = document.getElementById('replaceValueInput')?.value ?? '';
+  const status = document.getElementById('findReplaceStatus');
+  if (!q) return;
+  if (findReplaceMode === 'excel') {
+    const sheet = getActiveSheet();
+    const key = `${selectedRow},${selectedCol}`;
+    const cell = sheet.cells[key];
+    if (cell && String(cell.raw || '').toLowerCase().includes(q.toLowerCase())) {
+      if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+      cell.raw = String(cell.raw).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), rep);
+      invalidateHyperFormulaCache();
+      saveExcelState();
+      renderExcelGrid();
+      if (status) status.textContent = `${cellCoordToAddr(selectedRow, selectedCol)} 셀을 변경했습니다.`;
+    }
+    runFindNext();
+  } else {
+    const sel = window.getSelection();
+    if (sel && sel.toString().toLowerCase() === q.toLowerCase()) {
+      document.execCommand('insertText', false, rep);
+      saveWordState();
+      if (status) status.textContent = `'${q}' → '${rep}' 변경 완료`;
+    }
+    runFindNext();
+  }
+}
+
+function runReplaceAll() {
+  const q = document.getElementById('findQueryInput')?.value || '';
+  const rep = document.getElementById('replaceValueInput')?.value ?? '';
+  const status = document.getElementById('findReplaceStatus');
+  if (!q) return;
+  const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  if (findReplaceMode === 'excel') {
+    if (window.ExcelUndoManager && !window.ExcelUndoManager.isBatching) window.ExcelUndoManager.pushSnapshot();
+    const sheet = getActiveSheet();
+    let count = 0;
+    Object.keys(sheet.cells).forEach((k) => {
+      const raw = String(sheet.cells[k]?.raw ?? '');
+      if (rx.test(raw)) {
+        rx.lastIndex = 0;
+        sheet.cells[k].raw = raw.replace(rx, () => { count++; return rep; });
+      }
+    });
+    invalidateHyperFormulaCache();
+    saveExcelState();
+    renderExcelGrid();
+    if (status) status.textContent = `총 ${count}건을 모두 바꿨습니다.`;
+  } else {
+    const ed = document.getElementById('wordPageEditor');
+    if (!ed) return;
+    let count = 0;
+    const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, null);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (rx.test(node.nodeValue)) {
+        rx.lastIndex = 0;
+        node.nodeValue = node.nodeValue.replace(rx, () => { count++; return rep; });
+      }
+    }
+    saveWordState();
+    updateWordCounters();
+    if (status) status.textContent = `총 ${count}건을 모두 바꿨습니다.`;
+  }
 }
 
 function insertExcelFunction(fnName) {
@@ -2009,12 +2606,26 @@ function handleGlobalKeyDown(e) {
     return;
   }
 
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h' && (currentMode === 'excel' || currentMode === 'word')) {
+    e.preventDefault();
+    openFindReplaceModal(currentMode);
+    return;
+  }
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && (currentMode === 'excel' || currentMode === 'word')) {
+    e.preventDefault();
+    openFindReplaceModal(currentMode);
+    return;
+  }
+
   const hasOpenModal = document.querySelector('.backstage-modal:not(.hidden), .presentation-modal:not(.hidden), .office-overlay.open');
   if (hasOpenModal) {
     if (currentMode === 'ppt' && !document.getElementById('pptPresentationModal').classList.contains('hidden')) {
       if (e.key === 'Escape') closeSlideShow();
-      else if (e.key === 'ArrowRight' || e.key === ' ') stepPresentation(1);
-      else if (e.key === 'ArrowLeft') stepPresentation(-1);
+      else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); stepPresentation(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); stepPresentation(-1); }
+      else if (e.key.toLowerCase() === 'l') togglePresentationLaser();
+      else if (e.key.toLowerCase() === 'n') togglePresentationNotes();
     }
     return;
   }
@@ -2065,15 +2676,47 @@ function handleGlobalKeyDown(e) {
       }
     }
   } else if (currentMode === 'ppt') {
+    const editingPptText = activeEl && activeEl.isContentEditable;
     if (e.key === 'F5') {
       e.preventDefault();
       startSlideShow();
-    } else if (e.key === 'Escape') {
+      return;
+    }
+    if (e.key === 'Escape') {
       const modal = document.getElementById('pptPresentationModal');
       if (!modal.classList.contains('hidden')) closeSlideShow();
-    } else if (!document.getElementById('pptPresentationModal').classList.contains('hidden')) {
+      return;
+    }
+    if (!document.getElementById('pptPresentationModal').classList.contains('hidden')) {
       if (e.key === 'ArrowRight' || e.key === ' ') stepPresentation(1);
       if (e.key === 'ArrowLeft') stepPresentation(-1);
+      return;
+    }
+    if (!isFormField && !editingPptText) {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) { e.preventDefault(); undoPpt(); }
+      else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redoPpt(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'c') { e.preventDefault(); copyPptElement(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'x') { e.preventDefault(); cutPptElement(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); pastePptElement(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicateSelectedPptElement(); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelectedPptElement(); }
+      else if (selectedElementId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 2;
+        const slide = pptDeck[currentSlideIndex];
+        const el = slide?.elements.find((it) => it.id === selectedElementId);
+        if (el) {
+          pushPptUndo();
+          if (e.key === 'ArrowLeft') el.x -= step;
+          if (e.key === 'ArrowRight') el.x += step;
+          if (e.key === 'ArrowUp') el.y -= step;
+          if (e.key === 'ArrowDown') el.y += step;
+          savePptState();
+          renderCurrentSlideStage();
+          renderPptInspector();
+        }
+      }
     }
   }
 }
@@ -2347,6 +2990,7 @@ async function handleGlobalFileOpen(event) {
  * ============================================================================ */
 function initWordEngine() {
   const editor = document.getElementById('wordPageEditor');
+  const scrollEl = document.getElementById('wordScrollContainer');
   const savedHtml = localStorage.getItem(STORAGE_KEYS.WORD_HTML);
 
   if (savedHtml) {
@@ -2359,6 +3003,72 @@ function initWordEngine() {
     saveWordState();
     updateWordCounters();
   });
+
+  if (scrollEl) {
+    let wordScrollRaf = 0;
+    scrollEl.addEventListener('scroll', () => {
+      if (wordScrollRaf) return;
+      wordScrollRaf = requestAnimationFrame(() => {
+        wordScrollRaf = 0;
+        if (currentMode === 'word') updateWordPageGuides();
+      });
+    }, { passive: true });
+  }
+
+  if (typeof ResizeObserver !== 'undefined' && editor) {
+    let guideRaf = 0;
+    new ResizeObserver(() => {
+      if (guideRaf) return;
+      guideRaf = requestAnimationFrame(() => {
+        guideRaf = 0;
+        updateWordPageGuides();
+      });
+    }).observe(editor);
+  }
+  window.addEventListener('resize', () => {
+    if (currentMode === 'word') updateWordPageGuides();
+  });
+  requestAnimationFrame(() => updateWordPageGuides());
+}
+
+function getWordPageHeightPx() {
+  const editor = document.getElementById('wordPageEditor');
+  const isLandscape = editor?.dataset.orientation === 'landscape';
+  if (window.innerWidth <= 768 && editor) {
+    const w = Math.max(260, editor.clientWidth || 360);
+    return Math.max(420, Math.round(w * (isLandscape ? 0.7071 : 1.4142)));
+  }
+  return isLandscape ? 793.7 : 1122.5;
+}
+
+function updateWordPageGuides() {
+  const editor = document.getElementById('wordPageEditor');
+  const guides = document.getElementById('wordPageGuides');
+  const scrollEl = document.getElementById('wordScrollContainer');
+  if (!editor || !guides) return;
+
+  const pageH = getWordPageHeightPx();
+  const contentH = Math.max(editor.scrollHeight || 0, pageH);
+  const totalPages = Math.max(1, Math.ceil((contentH - 6) / pageH));
+
+  let html = '';
+  for (let i = 1; i < totalPages; i++) {
+    const topPx = Math.round(i * pageH);
+    html += `<div class="word-page-gap" style="top:${topPx}px;"><span class="word-page-gap-pill">페이지 ${i + 1} / ${totalPages}</span></div>`;
+  }
+  if (guides.dataset.sig !== `${totalPages}:${Math.round(pageH)}`) {
+    guides.innerHTML = html;
+    guides.dataset.sig = `${totalPages}:${Math.round(pageH)}`;
+  }
+
+  if (currentMode === 'word') {
+    const scale = Math.max(0.4, (workspaceZoom || 100) / 100);
+    const curPage = scrollEl
+      ? Math.min(totalPages, Math.max(1, Math.floor(((scrollEl.scrollTop / scale) + pageH * 0.25) / pageH) + 1))
+      : 1;
+    const ready = document.getElementById('statusReadyText');
+    if (ready) ready.textContent = `페이지 ${curPage} / ${totalPages}`;
+  }
 }
 
 function saveWordState() {
@@ -2381,7 +3091,7 @@ function updateWordCounters() {
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
 
   if (currentMode === 'word') {
-    document.getElementById('statusReadyText').textContent = '페이지 1 / 1';
+    updateWordPageGuides();
     document.getElementById('statusContextInfo').textContent = '한국어 (대한민국)';
     document.getElementById('statusMetricsText').innerHTML =
       `단어: ${words.toLocaleString()}개 &nbsp;&nbsp;&nbsp; 글자 수: ${totalChars.toLocaleString()}자 (공백 제외 ${noSpaceChars.toLocaleString()}자)`;
@@ -2419,14 +3129,19 @@ function setWordPageMargin(mode) {
   if (mode === 'narrow') {
     page.style.padding = '12.7mm 12.7mm';
     showToast('좁은 여백(12.7mm)이 적용되었습니다.');
+  } else if (mode === 'wide') {
+    page.style.padding = '30mm 28mm';
+    showToast('넓은 여백(30mm)이 적용되었습니다.');
   } else {
     page.style.padding = '22mm 20mm';
     showToast('보통 여백(22mm)이 적용되었습니다.');
   }
+  updateWordPageGuides();
 }
 
 function setWordPageOrientation(mode) {
   const page = document.getElementById('wordPageEditor');
+  page.dataset.orientation = mode === 'landscape' ? 'landscape' : 'portrait';
   if (mode === 'landscape') {
     page.style.width = '297mm';
     page.style.minHeight = '210mm';
@@ -2436,6 +3151,237 @@ function setWordPageOrientation(mode) {
     page.style.minHeight = '297mm';
     showToast('세로 용지 방향으로 전환되었습니다.');
   }
+  updateWordPageGuides();
+}
+
+function nudgeWordFontSize(deltaPt) {
+  const sel = document.getElementById('wordFontSize');
+  const cur = parseFloat(sel?.value || '11') || 11;
+  const next = Math.max(8, Math.min(48, cur + deltaPt));
+  if (sel) sel.value = `${next}pt`;
+  applyWordFontSize(`${next}pt`);
+}
+
+function setWordLineHeight(lh) {
+  const page = document.getElementById('wordPageEditor');
+  if (!page) return;
+  page.style.lineHeight = String(lh);
+  saveWordState();
+  updateWordPageGuides();
+  showToast(`줄 간격 ${lh} 적용`);
+}
+
+function insertWordBlockquote() {
+  execWordCmd('insertHTML', '<blockquote>인용할 문장을 입력하세요.</blockquote><p><br></p>');
+}
+
+function insertWordPageBreak() {
+  execWordCmd('insertHTML', '<div class="word-manual-page-break" contenteditable="false" style="page-break-before:always;break-before:page;"><span>페이지 나누기</span></div><p><br></p>');
+  updateWordPageGuides();
+  showToast('페이지 나누기가 삽입되었습니다.');
+}
+
+function insertWordCoverPage() {
+  const ed = document.getElementById('wordPageEditor');
+  if (!ed) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const title = getCleanDocTitle();
+  const coverHtml = `
+    <div style="text-align:center;padding:60px 20px 80px;">
+      <p style="font-size:11pt;letter-spacing:0.25em;color:#2b579a;font-weight:700;margin-bottom:24px;">DOCUMENT REPORT</p>
+      <h1 style="font-size:28pt;color:#0f172a;border:none;margin:0 0 18px;">${escapeHtml(title)}</h1>
+      <p style="font-size:13pt;color:#475569;margin-bottom:60px;">부제 또는 문서 개요를 입력하세요</p>
+      <hr style="width:80px;border:none;border-top:3px solid #2b579a;margin:0 auto 40px;" />
+      <p style="font-size:11pt;color:#334155;">작성일: ${today}</p>
+      <p style="font-size:11pt;color:#334155;">작성자 / 부서: 담당자 입력</p>
+    </div>
+    <div class="word-manual-page-break" contenteditable="false" style="page-break-before:always;break-before:page;"><span>페이지 나누기</span></div>
+  `;
+  ed.innerHTML = coverHtml + ed.innerHTML;
+  saveWordState();
+  updateWordPageGuides();
+  showToast('문서 표지가 맨 앞에 삽입되었습니다.');
+}
+
+function insertWordToc() {
+  const ed = document.getElementById('wordPageEditor');
+  if (!ed) return;
+  const headings = Array.from(ed.querySelectorAll('h1, h2, h3'));
+  if (!headings.length) {
+    showToast('문서에 제목(H1~H3)이 없어 목차를 생성할 수 없습니다.');
+    return;
+  }
+  const items = headings.map((h) => {
+    const level = parseInt(h.tagName[1], 10);
+    const pad = (level - 1) * 18;
+    return `<div class="word-toc-item" style="padding-left:${pad}px;">${level === 1 ? '• ' : '- '}${escapeHtml(h.innerText.trim())}</div>`;
+  }).join('');
+  const tocHtml = `<div class="word-toc-box" contenteditable="false"><h3>목차 (Table of Contents)</h3>${items}</div><p><br></p>`;
+  ed.insertAdjacentHTML('afterbegin', tocHtml);
+  saveWordState();
+  updateWordPageGuides();
+  showToast(`목차가 자동 생성되었습니다 (${headings.length}개 항목).`);
+}
+
+function insertWordTableRow() {
+  const sel = window.getSelection();
+  let node = sel?.anchorNode;
+  while (node && node.id !== 'wordPageEditor') {
+    if (node.tagName === 'TR') {
+      const cols = node.children.length || 3;
+      const tr = document.createElement('tr');
+      for (let i = 0; i < cols; i++) {
+        const td = document.createElement('td');
+        td.textContent = '내용 입력';
+        tr.appendChild(td);
+      }
+      node.parentNode.insertBefore(tr, node.nextSibling);
+      saveWordState();
+      updateWordPageGuides();
+      showToast('표에 새 행이 추가되었습니다.');
+      return;
+    }
+    node = node.parentNode;
+  }
+  showToast('행을 추가할 표 안의 셀에 커서를 놓아주세요.');
+}
+
+function insertWordTableCol() {
+  const sel = window.getSelection();
+  let node = sel?.anchorNode;
+  while (node && node.id !== 'wordPageEditor') {
+    if (node.tagName === 'TABLE') {
+      Array.from(node.rows).forEach((row, rIdx) => {
+        const cell = document.createElement(rIdx === 0 && row.querySelector('th') ? 'th' : 'td');
+        cell.textContent = rIdx === 0 ? '새 항목' : '내용';
+        row.appendChild(cell);
+      });
+      saveWordState();
+      showToast('표에 새 열이 추가되었습니다.');
+      return;
+    }
+    node = node.parentNode;
+  }
+  showToast('열을 추가할 표 안의 셀에 커서를 놓아주세요.');
+}
+
+function insertWordLink() {
+  const url = prompt('삽입할 웹 주소를 입력하세요:', 'https://');
+  if (!url || url === 'https://') return;
+  const label = prompt('표시할 텍스트:', url) || url;
+  execWordCmd('insertHTML', `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;">${escapeHtml(label)}</a>`);
+}
+
+function insertWordDateTime() {
+  const now = new Date();
+  const str = `${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 ${now.toTimeString().slice(0, 5)}`;
+  execWordCmd('insertText', str);
+}
+
+function insertWordSymbol() {
+  const sym = prompt('삽입할 특수 기호를 선택/입력하세요:\n※  ★  ☆  ○  ●  □  ■  △  ▲  →  ↔  ✓  ①  ②  ③  ㈜  ㎡  ℃  ±', '※');
+  if (!sym) return;
+  execWordCmd('insertText', sym);
+}
+
+function insertWordHeaderFooter() {
+  const ed = document.getElementById('wordPageEditor');
+  if (!ed) return;
+  const h = prompt('머리글 텍스트 (비워두면 생략):', getCleanDocTitle());
+  if (h !== null && h.trim()) {
+    let hdr = ed.querySelector('.word-header-strip');
+    if (!hdr) {
+      hdr = document.createElement('div');
+      hdr.className = 'word-header-strip';
+      ed.insertBefore(hdr, ed.firstChild);
+    }
+    hdr.textContent = h.trim();
+  }
+  const f = prompt('바닥글 텍스트 (비워두면 생략):', 'NewtOffice Document');
+  if (f !== null && f.trim()) {
+    let ftr = ed.querySelector('.word-footer-strip');
+    if (!ftr) {
+      ftr = document.createElement('div');
+      ftr.className = 'word-footer-strip';
+      ed.appendChild(ftr);
+    }
+    ftr.textContent = f.trim();
+  }
+  saveWordState();
+  updateWordPageGuides();
+}
+
+function setWordPaperSize(size) {
+  const page = document.getElementById('wordPageEditor');
+  if (!page) return;
+  if (size === 'Letter') {
+    page.style.width = page.dataset.orientation === 'landscape' ? '279.4mm' : '215.9mm';
+    page.style.minHeight = page.dataset.orientation === 'landscape' ? '215.9mm' : '279.4mm';
+    showToast('용지 크기: Letter (215.9 × 279.4mm)');
+  } else {
+    page.style.width = page.dataset.orientation === 'landscape' ? '297mm' : '210mm';
+    page.style.minHeight = page.dataset.orientation === 'landscape' ? '210mm' : '297mm';
+    showToast('용지 크기: A4 (210 × 297mm)');
+  }
+  updateWordPageGuides();
+}
+
+function setWordColumns(cols) {
+  const page = document.getElementById('wordPageEditor');
+  if (!page) return;
+  if (cols === 2) {
+    page.style.columnCount = '2';
+    page.style.columnGap = '28px';
+    showToast('2단 레이아웃이 적용되었습니다.');
+  } else {
+    page.style.columnCount = '';
+    page.style.columnGap = '';
+    showToast('1단 레이아웃으로 전환되었습니다.');
+  }
+  updateWordPageGuides();
+}
+
+function setWordPageBg(hex) {
+  const page = document.getElementById('wordPageEditor');
+  if (page) page.style.background = hex;
+}
+
+function toggleWordWatermark() {
+  const page = document.getElementById('wordPageEditor');
+  if (!page) return;
+  if (page.classList.contains('has-watermark')) {
+    page.classList.remove('has-watermark');
+    showToast('워터마크가 제거되었습니다.');
+    return;
+  }
+  const txt = prompt('워터마크 문구를 입력하세요:', '대외비');
+  if (!txt) return;
+  page.dataset.watermark = txt.trim();
+  page.classList.add('has-watermark');
+  showToast(`워터마크 '${txt.trim()}' 표시`);
+}
+
+function toggleWordRuler() {
+  const r = document.querySelector('.word-ruler-bar');
+  if (!r) return;
+  r.style.display = r.style.display === 'none' ? 'flex' : 'none';
+}
+
+function insertWordCommentHighlight() {
+  const note = prompt('메모 내용을 입력하세요:', '검토 필요');
+  if (!note) return;
+  const sel = window.getSelection()?.toString() || '강조 문구';
+  execWordCmd('insertHTML', `<mark style="background:#fef08a;padding:0 2px;" title="메모: ${escapeHtml(note)}">${escapeHtml(sel)}</mark><sup style="color:#b45309;font-size:9px;margin-left:2px;">[${escapeHtml(note)}]</sup>`);
+}
+
+function toggleWordReadOnly() {
+  const page = document.getElementById('wordPageEditor');
+  const btn = document.getElementById('wordReadOnlyBtn');
+  if (!page) return;
+  const next = page.contentEditable === 'true' ? 'false' : 'true';
+  page.contentEditable = next;
+  btn?.classList.toggle('active-toggle', next === 'false');
+  showToast(next === 'false' ? '읽기 전용 모드로 전환되었습니다.' : '편집 모드로 전환되었습니다.');
 }
 
 function insertWordTable() {
@@ -2650,6 +3596,10 @@ function exportWordDoc() {
         table.docx-tbl { width: 100%; border-collapse: collapse; margin: 10px 0; }
         table.docx-tbl td, table.docx-tbl th { border: none; vertical-align: top; }
         .docx-p { margin: 0 0 6pt 0; }
+        .word-manual-page-break { height: 0; margin: 0; border: none; page-break-before: always; break-before: page; }
+        .word-manual-page-break span { display: none; }
+        .word-toc-box { background: #f8fafc; border: 1px solid #cbd5e1; padding: 10px 14px; margin: 10px 0 14px; }
+        blockquote { border-left: 4px solid #2b579a; padding: 8px 12px; color: #334155; background: #f8fafc; }
         .draft-para { margin: 0 0 6pt 0; padding-left: 14pt; text-indent: -14pt; line-height: 1.8; }
         .draft-below-heading { text-align: center; margin: 20pt 0 18pt 0; letter-spacing: 6pt; font-size: 10.5pt; }
         .draft-sublist { margin: 0 0 20pt 8pt; }
@@ -2957,17 +3907,139 @@ function savePptState() {
   window.dispatchEvent(new CustomEvent('newoffice:dirty', { detail: { mode: 'ppt' } }));
 }
 
+function pushPptUndo() {
+  try {
+    pptUndoStack.push(JSON.stringify({ pptDeck, currentSlideIndex, selectedElementId }));
+    if (pptUndoStack.length > 40) pptUndoStack.shift();
+    pptRedoStack = [];
+  } catch (_) {}
+}
+
+function undoPpt() {
+  if (!pptUndoStack.length) {
+    showToast('실행 취소할 PPT 작업이 없습니다.');
+    return;
+  }
+  pptRedoStack.push(JSON.stringify({ pptDeck, currentSlideIndex, selectedElementId }));
+  const snap = JSON.parse(pptUndoStack.pop());
+  pptDeck = snap.pptDeck;
+  currentSlideIndex = Math.max(0, Math.min(pptDeck.length - 1, snap.currentSlideIndex || 0));
+  selectedElementId = snap.selectedElementId || null;
+  savePptState();
+  renderPptWorkspace();
+  showToast('실행 취소');
+}
+
+function redoPpt() {
+  if (!pptRedoStack.length) {
+    showToast('다시 실행할 PPT 작업이 없습니다.');
+    return;
+  }
+  pptUndoStack.push(JSON.stringify({ pptDeck, currentSlideIndex, selectedElementId }));
+  const snap = JSON.parse(pptRedoStack.pop());
+  pptDeck = snap.pptDeck;
+  currentSlideIndex = Math.max(0, Math.min(pptDeck.length - 1, snap.currentSlideIndex || 0));
+  selectedElementId = snap.selectedElementId || null;
+  savePptState();
+  renderPptWorkspace();
+  showToast('다시 실행');
+}
+
+function getPptStageDims() {
+  return pptAspectRatio === '4:3' ? { w: 800, h: 600 } : { w: 960, h: 540 };
+}
+
+function getEffectivePptScale(stageEl) {
+  if (!stageEl) return 1;
+  const r = stageEl.getBoundingClientRect();
+  const baseW = stageEl.offsetWidth || getPptStageDims().w;
+  return baseW > 0 ? Math.max(0.2, r.width / baseW) : 1;
+}
+
+function isDarkBgCss(bgCss) {
+  const s = String(bgCss || '').toLowerCase();
+  if (s.includes('#0f172a') || s.includes('#1e3a8a') || s.includes('#be123c') || s.includes('#065f46') || s.includes('#334155')) return true;
+  const m = s.match(/#([0-9a-f]{6})/);
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const lum = (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+  return lum < 128;
+}
+
+function extractPrimaryHex(bgCss, fallback = 'FFFFFF') {
+  const m = String(bgCss || '').match(/#([0-9a-fA-F]{6})/);
+  return m ? m[1].toUpperCase() : fallback;
+}
+
+function buildPptChartSvg(el) {
+  const cd = el.chartData || {
+    title: '분기별 실적 (단위: 백만원)',
+    labels: ['1Q', '2Q', '3Q', '4Q'],
+    values: [42, 68, 55, 92],
+    color: '#b7472a'
+  };
+  const W = Math.max(220, el.w || 460);
+  const H = Math.max(140, el.h || 260);
+  const padL = 36, padR = 16, padT = 32, padB = 28;
+  const plotW = W - padL - padR;
+  const plotH = Math.max(40, H - padT - padB);
+  const vals = (cd.values || []).map((v) => Math.max(0, Number(v) || 0));
+  const maxVal = Math.max(1, ...vals);
+  const step = plotW / Math.max(1, vals.length);
+  const bw = Math.max(14, step * 0.56);
+  const baseCol = cd.color || '#b7472a';
+  let bars = '';
+  vals.forEach((v, i) => {
+    const bh = (v / maxVal) * plotH;
+    const x = padL + i * step + (step - bw) / 2;
+    const y = padT + plotH - bh;
+    const lbl = (cd.labels && cd.labels[i]) || `항목${i + 1}`;
+    bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${baseCol}" opacity="0.9"/>`;
+    bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${Math.max(26, y - 4).toFixed(1)}" font-size="11" font-weight="700" text-anchor="middle" fill="#1e293b">${v}</text>`;
+    bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${padT + plotH + 16}" font-size="11" text-anchor="middle" fill="#475569">${escapeHtml(lbl)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" style="display:block;">
+    <text x="${W / 2}" y="18" font-size="13" font-weight="700" text-anchor="middle" fill="#0f172a">${escapeHtml(cd.title || '차트')}</text>
+    <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="#94a3b8"/>
+    ${bars}
+  </svg>`;
+}
+
+function buildPptArrowSvg(el) {
+  const fill = el.bg && el.bg !== 'transparent' ? el.bg : '#b7472a';
+  const stroke = el.borderColor || 'none';
+  const sw = el.borderWidth || 0;
+  return `<svg viewBox="0 0 100 60" preserveAspectRatio="none" width="100%" height="100%" style="position:absolute;inset:0;pointer-events:none;">
+    <polygon points="0,18 65,18 65,4 100,30 65,56 65,42 0,42" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
+  </svg>`;
+}
+
+function syncPptRibbonIndicators() {
+  const slide = pptDeck[currentSlideIndex];
+  const layoutSel = document.getElementById('pptLayoutSelect');
+  if (layoutSel && slide?.layout) layoutSel.value = slide.layout;
+  const curTrans = slide?.transition || 'none';
+  document.querySelectorAll('[data-ppt-trans]').forEach((btn) => {
+    btn.classList.toggle('active-toggle', btn.dataset.pptTrans === curTrans);
+  });
+  document.getElementById('pptSlideNumBtn')?.classList.toggle('active-toggle', pptShowSlideNumbers);
+  document.getElementById('pptHideSlideBtn')?.classList.toggle('active-toggle', Boolean(slide?.hidden));
+  document.getElementById('pptRatio169Btn')?.classList.toggle('active-toggle', pptAspectRatio === '16:9');
+  document.getElementById('pptRatio43Btn')?.classList.toggle('active-toggle', pptAspectRatio === '4:3');
+}
+
 function renderPptWorkspace() {
   renderPptThumbnails();
   renderCurrentSlideStage();
   renderPptInspector();
+  syncPptRibbonIndicators();
 
   if (currentMode === 'ppt') {
     document.getElementById('statusReadyText').textContent =
       `슬라이드 ${currentSlideIndex + 1} / ${pptDeck.length}`;
     document.getElementById('statusContextInfo').textContent = '한국어 (대한민국)';
     document.getElementById('statusMetricsText').innerHTML =
-      `개체 수: ${pptDeck[currentSlideIndex]?.elements.length || 0}개 &nbsp;&nbsp;&nbsp; 16:9 와이드스크린`;
+      `개체 수: ${pptDeck[currentSlideIndex]?.elements.length || 0}개 &nbsp;&nbsp;&nbsp; ${pptAspectRatio} ${pptAspectRatio === '4:3' ? '표준' : '와이드스크린'}`;
   }
 }
 
@@ -2978,7 +4050,7 @@ function renderPptThumbnails() {
 
   pptDeck.forEach((slide, idx) => {
     const row = document.createElement('div');
-    row.className = `slide-thumb-row ${idx === currentSlideIndex ? 'active' : ''}`;
+    row.className = `slide-thumb-row ${idx === currentSlideIndex ? 'active' : ''}${slide.hidden ? ' is-hidden-slide' : ''}`;
     row.onclick = () => {
       currentSlideIndex = idx;
       selectedElementId = null;
@@ -2986,11 +4058,12 @@ function renderPptThumbnails() {
     };
 
     const firstText = slide.elements.find((e) => e.text)?.text || `슬라이드 ${idx + 1}`;
-    const isDark = slide.bg === '#0f172a';
+    const isDark = isDarkBgCss(slide.bg);
 
     row.innerHTML = `
       <span class="slide-num-label">${idx + 1}</span>
-      <div class="slide-thumb-card" style="background:${slide.bg}; color:${isDark ? '#fff' : '#0f172a'};">
+      <div class="slide-thumb-card" style="position:relative;background:${slide.bg}; color:${isDark ? '#fff' : '#0f172a'};">
+        ${slide.hidden ? '<span class="slide-thumb-hidden-tag">숨김</span>' : ''}
         <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
           ${escapeHtml(firstText.split('\n')[0])}
         </div>
@@ -3005,43 +4078,101 @@ function renderCurrentSlideStage() {
   const slide = pptDeck[currentSlideIndex];
   if (!stage || !slide) return;
 
+  const dims = getPptStageDims();
+  stage.style.width = `${dims.w}px`;
+  stage.style.height = `${dims.h}px`;
   stage.style.background = slide.bg || '#ffffff';
   stage.innerHTML = '';
 
   const notesArea = document.getElementById('pptSpeakerNotes');
   if (notesArea) notesArea.value = slide.notes || '';
 
-  slide.elements.forEach((el) => {
+  slide.elements.forEach((el, elIdx) => {
     const item = document.createElement('div');
-    item.className = `ppt-item ${el.id === selectedElementId ? 'selected' : ''}`;
+    const shapeCls = ['circle', 'roundRect', 'callout', 'line', 'arrow', 'chart'].includes(el.type)
+      ? ` ppt-shape-${el.type}`
+      : '';
+    item.className = `ppt-item${shapeCls}${el.id === selectedElementId ? ' selected' : ''}`;
+    item.dataset.elId = el.id;
     item.style.left = `${el.x}px`;
     item.style.top = `${el.y}px`;
     item.style.width = `${el.w}px`;
     item.style.height = `${el.h}px`;
-    item.style.background = el.bg || 'transparent';
+    item.style.zIndex = String(10 + elIdx);
+    item.style.opacity = typeof el.opacity === 'number' ? String(el.opacity) : '1';
+    if (el.rotate) item.style.transform = `rotate(${el.rotate}deg)`;
+
+    if (el.type === 'arrow' || el.type === 'line') {
+      item.style.background = 'transparent';
+    } else {
+      item.style.background = el.bg || 'transparent';
+    }
     item.style.color = el.color || '#0f172a';
+    item.style.fontFamily = el.fontFamily || "'Malgun Gothic', sans-serif";
     item.style.fontSize = `${el.fontSize || 20}px`;
     item.style.fontWeight = el.bold ? '700' : '400';
+    item.style.fontStyle = el.italic ? 'italic' : 'normal';
+    const decos = [];
+    if (el.underline) decos.push('underline');
+    if (el.strike) decos.push('line-through');
+    item.style.textDecoration = decos.join(' ') || 'none';
     item.style.textAlign = el.align || 'left';
-    if (el.type === 'box') {
-      item.style.borderRadius = '8px';
+    item.style.lineHeight = String(el.lineHeight || 1.4);
+
+    if (el.type === 'box' || el.type === 'callout' || el.type === 'roundRect') {
+      item.style.borderRadius = typeof el.borderRadius === 'number' ? `${el.borderRadius}px` : (el.type === 'roundRect' ? '18px' : '8px');
       item.style.padding = '16px';
+    } else if (typeof el.borderRadius === 'number' && el.type !== 'circle') {
+      item.style.borderRadius = `${el.borderRadius}px`;
+    }
+    if (el.borderWidth && el.borderWidth > 0 && el.type !== 'arrow' && el.type !== 'line') {
+      item.style.border = `${el.borderWidth}px solid ${el.borderColor || '#64748b'}`;
     }
 
     item.addEventListener('mousedown', (e) => {
+      if (e.target.classList.contains('ppt-resize-handle') || e.target.classList.contains('ppt-rotate-handle')) return;
       e.stopPropagation();
       if (selectedElementId !== el.id) {
         selectedElementId = el.id;
         renderCurrentSlideStage();
         renderPptInspector();
+        const fresh = stage.querySelector(`.ppt-item[data-el-id="${el.id}"]`);
+        if (fresh) startDraggingElement(e, el, fresh);
+        return;
       }
-      startDraggingElement(e, el);
+      startDraggingElement(e, el, item);
     });
 
-    if (el.type === 'text' || el.type === 'box') {
+    if (el.type === 'arrow') {
+      item.insertAdjacentHTML('beforeend', buildPptArrowSvg(el));
       const editable = document.createElement('div');
+      editable.className = 'ppt-text-inner';
       editable.contentEditable = 'true';
-      editable.style.whiteSpace = 'pre-wrap';
+      editable.style.position = 'relative';
+      editable.style.zIndex = '2';
+      editable.style.justifyContent = 'center';
+      editable.style.textAlign = el.align || 'center';
+      editable.innerText = el.text || '';
+      editable.addEventListener('mousedown', (e) => { if (document.activeElement === editable) e.stopPropagation(); });
+      editable.addEventListener('input', () => { el.text = editable.innerText; savePptState(); });
+      item.appendChild(editable);
+    } else if (el.type === 'line') {
+      const ln = document.createElement('div');
+      ln.style.width = '100%';
+      ln.style.height = `${Math.max(2, el.borderWidth || 3)}px`;
+      ln.style.background = el.borderColor || el.color || '#334155';
+      ln.style.position = 'absolute';
+      ln.style.top = '50%';
+      ln.style.transform = 'translateY(-50%)';
+      item.appendChild(ln);
+    } else if (el.type === 'chart') {
+      item.innerHTML = buildPptChartSvg(el);
+      item.ondblclick = (e) => { e.stopPropagation(); editSelectedPptChartData(); };
+    } else if (el.type === 'text' || el.type === 'box' || el.type === 'roundRect' || el.type === 'circle' || el.type === 'callout') {
+      const editable = document.createElement('div');
+      editable.className = 'ppt-text-inner';
+      editable.contentEditable = 'true';
+      editable.style.justifyContent = el.valign === 'middle' ? 'center' : (el.valign === 'bottom' ? 'flex-end' : 'flex-start');
       editable.innerText = el.text || '';
       editable.addEventListener('mousedown', (e) => {
         if (document.activeElement === editable) e.stopPropagation();
@@ -3079,21 +4210,119 @@ function renderCurrentSlideStage() {
       item.appendChild(tbl);
     }
 
+    // 8-point resize handles + rotate handle on selected element
+    if (el.id === selectedElementId) {
+      ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach((dir) => {
+        const h = document.createElement('div');
+        h.className = 'ppt-resize-handle';
+        h.dataset.dir = dir;
+        h.addEventListener('mousedown', (e) => startResizingElement(e, el, item, dir));
+        item.appendChild(h);
+      });
+      const rotH = document.createElement('div');
+      rotH.className = 'ppt-rotate-handle';
+      rotH.title = '드래그하여 회전';
+      rotH.addEventListener('mousedown', (e) => startRotatingElement(e, el, item));
+      item.appendChild(rotH);
+    }
+
     stage.appendChild(item);
   });
+
+  if (pptShowSlideNumbers || pptFooterText) {
+    const ftr = document.createElement('div');
+    ftr.className = 'ppt-slide-footer-bar';
+    if (isDarkBgCss(slide.bg)) ftr.style.color = 'rgba(226,232,240,0.8)';
+    ftr.innerHTML = `<span>${escapeHtml(pptFooterText)}</span><span>${pptShowSlideNumbers ? `${currentSlideIndex + 1} / ${pptDeck.length}` : ''}</span>`;
+    stage.appendChild(ftr);
+  }
 }
 
-function startDraggingElement(e, el) {
+function startDraggingElement(e, el, itemEl) {
   if (e.target.isContentEditable && document.activeElement === e.target) return;
+  const stage = document.getElementById('pptSlideStage');
+  const scale = getEffectivePptScale(stage);
   const startX = e.clientX;
   const startY = e.clientY;
   const origX = el.x;
   const origY = el.y;
+  let moved = false;
 
   function onMove(moveEvt) {
-    el.x = Math.max(0, Math.min(920, origX + (moveEvt.clientX - startX)));
-    el.y = Math.max(0, Math.min(500, origY + (moveEvt.clientY - startY)));
+    const dx = (moveEvt.clientX - startX) / scale;
+    const dy = (moveEvt.clientY - startY) / scale;
+    if (!moved && Math.hypot(dx, dy) > 2) {
+      pushPptUndo();
+      moved = true;
+    }
+    if (!moved) return;
+    const dims = getPptStageDims();
+    el.x = Math.max(-40, Math.min(dims.w - 20, Math.round(origX + dx)));
+    el.y = Math.max(-40, Math.min(dims.h - 20, Math.round(origY + dy)));
+    itemEl.style.left = `${el.x}px`;
+    itemEl.style.top = `${el.y}px`;
+  }
+  function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    if (moved) {
+      savePptState();
+      renderPptInspector();
+    }
+  }
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+function startResizingElement(e, el, itemEl, dir) {
+  e.stopPropagation();
+  e.preventDefault();
+  pushPptUndo();
+  const stage = document.getElementById('pptSlideStage');
+  const scale = getEffectivePptScale(stage);
+  const sx = e.clientX;
+  const sy = e.clientY;
+  const ox = el.x, oy = el.y, ow = el.w, oh = el.h;
+
+  function onMove(me) {
+    const dx = (me.clientX - sx) / scale;
+    const dy = (me.clientY - sy) / scale;
+    let nx = ox, ny = oy, nw = ow, nh = oh;
+    if (dir.includes('e')) nw = Math.max(24, ow + dx);
+    if (dir.includes('s')) nh = Math.max(18, oh + dy);
+    if (dir.includes('w')) { nw = Math.max(24, ow - dx); nx = ox + (ow - nw); }
+    if (dir.includes('n')) { nh = Math.max(18, oh - dy); ny = oy + (oh - nh); }
+    el.x = Math.round(nx); el.y = Math.round(ny);
+    el.w = Math.round(nw); el.h = Math.round(nh);
+    itemEl.style.left = `${el.x}px`;
+    itemEl.style.top = `${el.y}px`;
+    itemEl.style.width = `${el.w}px`;
+    itemEl.style.height = `${el.h}px`;
+  }
+  function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    savePptState();
     renderCurrentSlideStage();
+    renderPptInspector();
+  }
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+function startRotatingElement(e, el, itemEl) {
+  e.stopPropagation();
+  e.preventDefault();
+  pushPptUndo();
+  const rect = itemEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  function onMove(me) {
+    const rad = Math.atan2(me.clientY - cy, me.clientX - cx);
+    let deg = Math.round((rad * 180) / Math.PI + 90);
+    if (me.shiftKey) deg = Math.round(deg / 15) * 15;
+    el.rotate = ((deg % 360) + 360) % 360;
+    itemEl.style.transform = `rotate(${el.rotate}deg)`;
   }
   function onUp() {
     window.removeEventListener('mousemove', onMove);
@@ -3120,36 +4349,43 @@ function renderPptInspector() {
   const el = slide?.elements.find((item) => item.id === selectedElementId);
 
   if (!el) {
-    body.innerHTML = `<p class="inspector-empty">슬라이드의 텍스트나 도형을 클릭하면 크기·색상·정렬을 정밀하게 편집할 수 있습니다.</p>`;
+    body.innerHTML = `<p class="inspector-empty">슬라이드의 텍스트·도형·표·차트를 클릭하면 위치, 회전, 투명도, 테두리, 정렬, 순서를 정밀하게 편집할 수 있습니다.</p>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+        <button class="r-wide-btn" onclick="addPptElement('text')">+ 텍스트 상자</button>
+        <button class="r-wide-btn" onclick="addPptElement('roundRect')">+ 둥근 사각형</button>
+        <button class="r-wide-btn" onclick="addPptElement('chart')">+ 막대 차트</button>
+      </div>`;
     return;
   }
 
+  const extraTableHtml = el.type === 'table' ? `
+    <div style="margin-top:8px;padding-top:8px;border-top:1px solid #d2d0ce;">
+      <label style="font-size:11px;font-weight:700;color:#605e5c;display:block;margin-bottom:4px;">표 행 / 열 편집</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+        <button class="r-wide-btn" onclick="modifySelectedPptTable('addRow')">+ 행 추가</button>
+        <button class="r-wide-btn" onclick="modifySelectedPptTable('delRow')">- 행 삭제</button>
+        <button class="r-wide-btn" onclick="modifySelectedPptTable('addCol')">+ 열 추가</button>
+        <button class="r-wide-btn" onclick="modifySelectedPptTable('delCol')">- 열 삭제</button>
+      </div>
+    </div>` : '';
+
+  const extraChartHtml = el.type === 'chart' ? `
+    <div style="margin-top:8px;padding-top:8px;border-top:1px solid #d2d0ce;">
+      <button class="r-wide-btn" style="width:100%;" onclick="editSelectedPptChartData()">📊 차트 데이터 편집</button>
+    </div>` : '';
+
   body.innerHTML = `
     <div class="prop-grid-2">
-      <div class="prop-row">
-        <label>가로 위치 (X)</label>
-        <input type="number" value="${Math.round(el.x)}" onchange="updateSelectedPptProp('x', Number(this.value))" />
-      </div>
-      <div class="prop-row">
-        <label>세로 위치 (Y)</label>
-        <input type="number" value="${Math.round(el.y)}" onchange="updateSelectedPptProp('y', Number(this.value))" />
-      </div>
-      <div class="prop-row">
-        <label>너비 (W)</label>
-        <input type="number" value="${Math.round(el.w)}" onchange="updateSelectedPptProp('w', Number(this.value))" />
-      </div>
-      <div class="prop-row">
-        <label>높이 (H)</label>
-        <input type="number" value="${Math.round(el.h)}" onchange="updateSelectedPptProp('h', Number(this.value))" />
-      </div>
+      <div class="prop-row"><label>가로 (X)</label><input type="number" value="${Math.round(el.x)}" onchange="updateSelectedPptProp('x', Number(this.value))" /></div>
+      <div class="prop-row"><label>세로 (Y)</label><input type="number" value="${Math.round(el.y)}" onchange="updateSelectedPptProp('y', Number(this.value))" /></div>
+      <div class="prop-row"><label>너비 (W)</label><input type="number" value="${Math.round(el.w)}" onchange="updateSelectedPptProp('w', Number(this.value))" /></div>
+      <div class="prop-row"><label>높이 (H)</label><input type="number" value="${Math.round(el.h)}" onchange="updateSelectedPptProp('h', Number(this.value))" /></div>
+      <div class="prop-row"><label>회전 (°)</label><input type="number" value="${Math.round(el.rotate || 0)}" onchange="updateSelectedPptProp('rotate', Number(this.value))" /></div>
+      <div class="prop-row"><label>투명도 (%)</label><input type="number" min="10" max="100" value="${Math.round((el.opacity ?? 1) * 100)}" onchange="updateSelectedPptProp('opacity', Math.max(0.1, Math.min(1, Number(this.value)/100)))" /></div>
     </div>
     <div class="prop-grid-2">
-      <div class="prop-row">
-        <label>글자 크기 (px)</label>
-        <input type="number" value="${el.fontSize || 20}" onchange="updateSelectedPptProp('fontSize', Number(this.value))" />
-      </div>
-      <div class="prop-row">
-        <label>정렬</label>
+      <div class="prop-row"><label>글자 크기</label><input type="number" value="${el.fontSize || 20}" onchange="updateSelectedPptProp('fontSize', Number(this.value))" /></div>
+      <div class="prop-row"><label>정렬</label>
         <select onchange="updateSelectedPptProp('align', this.value)">
           <option value="left" ${el.align === 'left' ? 'selected' : ''}>왼쪽</option>
           <option value="center" ${el.align === 'center' ? 'selected' : ''}>가운데</option>
@@ -3158,18 +4394,28 @@ function renderPptInspector() {
       </div>
     </div>
     <div class="prop-grid-2">
-      <div class="prop-row">
-        <label>글자 색상</label>
-        <input type="color" value="${el.color || '#0f172a'}" onchange="updateSelectedPptProp('color', this.value)" style="height:30px;" />
-      </div>
-      <div class="prop-row">
-        <label>도형 채우기</label>
-        <input type="color" value="${el.bg && el.bg !== 'transparent' ? el.bg : '#ffffff'}" onchange="updateSelectedPptProp('bg', this.value)" style="height:30px;" />
-      </div>
+      <div class="prop-row"><label>글자 색</label><input type="color" value="${el.color && el.color.startsWith('#') ? el.color : '#0f172a'}" onchange="updateSelectedPptProp('color', this.value)" style="height:28px;" /></div>
+      <div class="prop-row"><label>채우기 색</label><input type="color" value="${el.bg && el.bg.startsWith('#') ? el.bg : '#ffffff'}" onchange="updateSelectedPptProp('bg', this.value)" style="height:28px;" /></div>
+      <div class="prop-row"><label>테두리 색</label><input type="color" value="${el.borderColor || '#64748b'}" onchange="updateSelectedPptProp('borderColor', this.value)" style="height:28px;" /></div>
+      <div class="prop-row"><label>테두리 굵기</label><input type="number" min="0" max="12" value="${el.borderWidth || 0}" onchange="updateSelectedPptProp('borderWidth', Number(this.value))" /></div>
     </div>
-    <div style="display:flex; gap:6px; margin-top:8px;">
-      <button class="r-wide-btn" style="flex:1;" onclick="toggleSelectedPptBold()"><b>가</b> 굵게</button>
-      <button class="r-wide-btn" style="flex:1;color:#a4262c;" onclick="deleteSelectedPptElement()">🗑️ 삭제</button>
+    <div style="display:flex;gap:4px;margin-top:6px;">
+      <button class="r-wide-btn" style="flex:1;" onclick="toggleSelectedPptBold()"><b>B</b></button>
+      <button class="r-wide-btn" style="flex:1;" onclick="toggleSelectedPptProp('italic')"><i>I</i></button>
+      <button class="r-wide-btn" style="flex:1;" onclick="toggleSelectedPptProp('underline')"><u>U</u></button>
+      <button class="r-wide-btn" style="flex:1;" onclick="toggleSelectedPptProp('strike')"><s>S</s></button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px;">
+      <button class="r-wide-btn" onclick="reorderSelectedPptElement('front')">맨 앞으로</button>
+      <button class="r-wide-btn" onclick="reorderSelectedPptElement('back')">맨 뒤로</button>
+      <button class="r-wide-btn" onclick="alignSelectedPptElement('center')">가로 중앙</button>
+      <button class="r-wide-btn" onclick="alignSelectedPptElement('middle')">세로 중앙</button>
+    </div>
+    ${extraTableHtml}
+    ${extraChartHtml}
+    <div style="display:flex;gap:6px;margin-top:8px;">
+      <button class="r-wide-btn" style="flex:1;" onclick="duplicateSelectedPptElement()">복제</button>
+      <button class="r-wide-btn" style="flex:1;color:#a4262c;" onclick="deleteSelectedPptElement()">삭제</button>
     </div>
   `;
 }
@@ -3178,6 +4424,7 @@ function updateSelectedPptProp(key, val) {
   const slide = pptDeck[currentSlideIndex];
   const el = slide?.elements.find((item) => item.id === selectedElementId);
   if (!el) return;
+  pushPptUndo();
   el[key] = val;
   savePptState();
   renderCurrentSlideStage();
@@ -3188,6 +4435,7 @@ function nudgeSelectedPptFontSize(delta) {
   const slide = pptDeck[currentSlideIndex];
   const el = slide?.elements.find((item) => item.id === selectedElementId);
   if (!el) return;
+  pushPptUndo();
   el.fontSize = Math.max(10, (el.fontSize || 20) + delta);
   savePptState();
   renderCurrentSlideStage();
@@ -3195,10 +4443,95 @@ function nudgeSelectedPptFontSize(delta) {
 }
 
 function toggleSelectedPptBold() {
+  toggleSelectedPptProp('bold');
+}
+
+function toggleSelectedPptProp(prop) {
   const slide = pptDeck[currentSlideIndex];
   const el = slide?.elements.find((item) => item.id === selectedElementId);
   if (!el) return;
-  el.bold = !el.bold;
+  pushPptUndo();
+  el[prop] = !el[prop];
+  savePptState();
+  renderCurrentSlideStage();
+  renderPptInspector();
+}
+
+function togglePptBullets() {
+  const slide = pptDeck[currentSlideIndex];
+  const el = slide?.elements.find((item) => item.id === selectedElementId);
+  if (!el || typeof el.text !== 'string') return;
+  pushPptUndo();
+  const lines = el.text.split('\n');
+  const allBulleted = lines.every((l) => !l.trim() || l.trim().startsWith('•'));
+  el.text = lines.map((l) => {
+    if (!l.trim()) return l;
+    return allBulleted ? l.replace(/^\s*•\s?/, '') : `• ${l.trim()}`;
+  }).join('\n');
+  savePptState();
+  renderCurrentSlideStage();
+}
+
+function copyPptElement() {
+  const slide = pptDeck[currentSlideIndex];
+  const el = slide?.elements.find((item) => item.id === selectedElementId);
+  if (!el) return;
+  pptClipboard = JSON.parse(JSON.stringify(el));
+  showToast('개체가 복사되었습니다.');
+}
+
+function cutPptElement() {
+  copyPptElement();
+  deleteSelectedPptElement();
+}
+
+function pastePptElement() {
+  if (!pptClipboard) return;
+  const slide = pptDeck[currentSlideIndex];
+  if (!slide) return;
+  pushPptUndo();
+  const clone = JSON.parse(JSON.stringify(pptClipboard));
+  clone.id = 'el_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+  clone.x += 24;
+  clone.y += 24;
+  slide.elements.push(clone);
+  selectedElementId = clone.id;
+  savePptState();
+  renderPptWorkspace();
+}
+
+function duplicateSelectedPptElement() {
+  copyPptElement();
+  pastePptElement();
+}
+
+function reorderSelectedPptElement(dir) {
+  const slide = pptDeck[currentSlideIndex];
+  if (!slide || !selectedElementId) return;
+  const idx = slide.elements.findIndex((e) => e.id === selectedElementId);
+  if (idx === -1) return;
+  pushPptUndo();
+  const [item] = slide.elements.splice(idx, 1);
+  if (dir === 'front') slide.elements.push(item);
+  else if (dir === 'back') slide.elements.unshift(item);
+  else if (dir === 'forward') slide.elements.splice(Math.min(slide.elements.length, idx + 1), 0, item);
+  else slide.elements.splice(Math.max(0, idx - 1), 0, item);
+  savePptState();
+  renderCurrentSlideStage();
+}
+
+function alignSelectedPptElement(edge) {
+  const slide = pptDeck[currentSlideIndex];
+  const el = slide?.elements.find((item) => item.id === selectedElementId);
+  if (!el) return;
+  pushPptUndo();
+  const dims = getPptStageDims();
+  if (edge === 'left') el.x = 40;
+  else if (edge === 'center') el.x = Math.round((dims.w - el.w) / 2);
+  else if (edge === 'right') el.x = Math.max(0, dims.w - el.w - 40);
+  else if (edge === 'top') el.y = 40;
+  else if (edge === 'middle') el.y = Math.round((dims.h - el.h) / 2);
+  else if (edge === 'bottom') el.y = Math.max(0, dims.h - el.h - 40);
   savePptState();
   renderCurrentSlideStage();
   renderPptInspector();
@@ -3207,47 +4540,56 @@ function toggleSelectedPptBold() {
 function deleteSelectedPptElement() {
   const slide = pptDeck[currentSlideIndex];
   if (!slide || !selectedElementId) return;
+  pushPptUndo();
   slide.elements = slide.elements.filter((e) => e.id !== selectedElementId);
   selectedElementId = null;
   savePptState();
   renderPptWorkspace();
 }
 
-function addPptSlide() {
+function buildElementsForLayout(layout, bgCss) {
+  const dark = isDarkBgCss(bgCss);
+  const fg = dark ? '#ffffff' : '#0f172a';
+  const sub = dark ? '#cbd5e1' : '#475569';
+  const cardBg = dark ? 'rgba(255,255,255,0.1)' : '#f8fafc';
+  const stamp = Date.now();
+  if (layout === 'blank') return [];
+  if (layout === 'title') {
+    return [
+      { id: `el_${stamp}_1`, type: 'text', x: 70, y: 170, w: 820, h: 90, text: '프레젠테이션 제목', fontSize: 44, color: fg, bg: 'transparent', bold: true, align: 'center', valign: 'middle' },
+      { id: `el_${stamp}_2`, type: 'text', x: 130, y: 275, w: 700, h: 55, text: '부제 또는 발표자 / 날짜', fontSize: 22, color: sub, bg: 'transparent', bold: false, align: 'center' },
+    ];
+  }
+  if (layout === 'twoCol') {
+    return [
+      { id: `el_${stamp}_1`, type: 'text', x: 60, y: 40, w: 840, h: 60, text: '2단 비교 제목', fontSize: 32, color: fg, bg: 'transparent', bold: true, align: 'left' },
+      { id: `el_${stamp}_2`, type: 'roundRect', x: 60, y: 125, w: 405, h: 350, text: '• 왼쪽 항목 1\n• 왼쪽 항목 2', fontSize: 20, color: fg, bg: cardBg, bold: false, align: 'left' },
+      { id: `el_${stamp}_3`, type: 'roundRect', x: 495, y: 125, w: 405, h: 350, text: '• 오른쪽 항목 1\n• 오른쪽 항목 2', fontSize: 20, color: fg, bg: cardBg, bold: false, align: 'left' },
+    ];
+  }
+  if (layout === 'caption') {
+    return [
+      { id: `el_${stamp}_1`, type: 'text', x: 60, y: 80, w: 280, h: 120, text: '핵심 캡션 제목', fontSize: 30, color: fg, bg: 'transparent', bold: true, align: 'left' },
+      { id: `el_${stamp}_2`, type: 'text', x: 60, y: 220, w: 280, h: 200, text: '보조 설명 문구를 여기에 작성하세요.', fontSize: 18, color: sub, bg: 'transparent', bold: false, align: 'left' },
+      { id: `el_${stamp}_3`, type: 'roundRect', x: 380, y: 60, w: 520, h: 420, text: '주요 콘텐츠 / 이미지 영역', fontSize: 22, color: sub, bg: cardBg, bold: false, align: 'center', valign: 'middle' },
+    ];
+  }
+  return [
+    { id: `el_${stamp}_1`, type: 'text', x: 60, y: 45, w: 840, h: 60, text: `슬라이드 ${pptDeck.length + 1} 제목`, fontSize: 32, color: fg, bg: 'transparent', bold: true, align: 'left' },
+    { id: `el_${stamp}_2`, type: 'box', x: 60, y: 130, w: 840, h: 330, text: '• 핵심 내용을 여기에 작성하세요.', fontSize: 20, color: fg, bg: cardBg, bold: false, align: 'left' },
+  ];
+}
+
+function addPptSlide(layout = 'titleContent') {
+  pushPptUndo();
+  const bg = '#ffffff';
   pptDeck.splice(currentSlideIndex + 1, 0, {
     id: 'slide_' + Date.now(),
-    bg: '#ffffff',
+    bg,
+    layout,
+    transition: 'fade',
     notes: '',
-    elements: [
-      {
-        id: 'el_' + Date.now() + '_1',
-        type: 'text',
-        x: 60,
-        y: 45,
-        w: 840,
-        h: 60,
-        text: `슬라이드 ${pptDeck.length + 1} 제목`,
-        fontSize: 32,
-        color: '#0f172a',
-        bg: 'transparent',
-        bold: true,
-        align: 'left'
-      },
-      {
-        id: 'el_' + Date.now() + '_2',
-        type: 'box',
-        x: 60,
-        y: 130,
-        w: 840,
-        h: 320,
-        text: '• 핵심 내용을 여기에 작성하세요.',
-        fontSize: 20,
-        color: '#334155',
-        bg: '#f8fafc',
-        bold: false,
-        align: 'left'
-      }
-    ]
+    elements: buildElementsForLayout(layout, bg),
   });
   currentSlideIndex++;
   selectedElementId = null;
@@ -3255,9 +4597,46 @@ function addPptSlide() {
   renderPptWorkspace();
 }
 
+function applyPptSlideLayout(layout) {
+  const slide = pptDeck[currentSlideIndex];
+  if (!slide) return;
+  if (slide.elements.length > 0 && !confirm('현재 슬라이드 구성을 선택한 레이아웃으로 교체할까요? (실행 취소 가능)')) {
+    return;
+  }
+  pushPptUndo();
+  slide.layout = layout;
+  slide.elements = buildElementsForLayout(layout, slide.bg);
+  selectedElementId = null;
+  savePptState();
+  renderPptWorkspace();
+  showToast('슬라이드 레이아웃이 적용되었습니다.');
+}
+
+function movePptSlide(delta) {
+  const target = currentSlideIndex + delta;
+  if (target < 0 || target >= pptDeck.length) return;
+  pushPptUndo();
+  const [s] = pptDeck.splice(currentSlideIndex, 1);
+  pptDeck.splice(target, 0, s);
+  currentSlideIndex = target;
+  savePptState();
+  renderPptWorkspace();
+}
+
+function toggleHidePptSlide() {
+  const slide = pptDeck[currentSlideIndex];
+  if (!slide) return;
+  pushPptUndo();
+  slide.hidden = !slide.hidden;
+  savePptState();
+  renderPptWorkspace();
+  showToast(slide.hidden ? '슬라이드 쇼에서 이 슬라이드를 숨깁니다.' : '슬라이드 숨김이 해제되었습니다.');
+}
+
 function duplicatePptSlide() {
   const current = pptDeck[currentSlideIndex];
   if (!current) return;
+  pushPptUndo();
   const clone = JSON.parse(JSON.stringify(current));
   clone.id = 'slide_' + Date.now();
   pptDeck.splice(currentSlideIndex + 1, 0, clone);
@@ -3271,6 +4650,7 @@ function deletePptSlide() {
     showToast('최소 1장의 슬라이드는 남아있어야 합니다.');
     return;
   }
+  pushPptUndo();
   pptDeck.splice(currentSlideIndex, 1);
   currentSlideIndex = Math.max(0, currentSlideIndex - 1);
   selectedElementId = null;
@@ -3281,58 +4661,143 @@ function deletePptSlide() {
 function addPptElement(type) {
   const slide = pptDeck[currentSlideIndex];
   if (!slide) return;
+  pushPptUndo();
   const newId = 'el_' + Date.now();
+  const dark = isDarkBgCss(slide.bg);
+  const fg = dark ? '#ffffff' : '#0f172a';
   if (type === 'text') {
-    slide.elements.push({
-      id: newId,
-      type: 'text',
-      x: 120,
-      y: 150,
-      w: 500,
-      h: 70,
-      text: '텍스트를 입력하세요',
-      fontSize: 24,
-      color: slide.bg === '#0f172a' ? '#ffffff' : '#0f172a',
-      bg: 'transparent',
-      bold: false,
-      align: 'left'
-    });
+    slide.elements.push({ id: newId, type: 'text', x: 120, y: 150, w: 500, h: 70, text: '텍스트를 입력하세요', fontSize: 24, color: fg, bg: 'transparent', bold: false, align: 'left' });
   } else if (type === 'box') {
+    slide.elements.push({ id: newId, type: 'box', x: 150, y: 160, w: 320, h: 180, text: '도형 / 카드 텍스트', fontSize: 20, color: '#0f172a', bg: '#eff6ff', bold: true, align: 'center', valign: 'middle' });
+  } else if (type === 'roundRect') {
+    slide.elements.push({ id: newId, type: 'roundRect', x: 160, y: 160, w: 320, h: 180, text: '둥근 사각형', fontSize: 20, color: '#0f172a', bg: '#ecfdf5', bold: true, align: 'center', valign: 'middle', borderRadius: 18, borderColor: '#10b981', borderWidth: 2 });
+  } else if (type === 'circle') {
+    slide.elements.push({ id: newId, type: 'circle', x: 340, y: 160, w: 180, h: 180, text: '핵심', fontSize: 22, color: '#ffffff', bg: '#b7472a', bold: true, align: 'center', valign: 'middle' });
+  } else if (type === 'arrow') {
+    slide.elements.push({ id: newId, type: 'arrow', x: 260, y: 210, w: 220, h: 90, text: '다음 단계', fontSize: 16, color: '#ffffff', bg: '#2b579a', bold: true, align: 'center' });
+  } else if (type === 'line') {
+    slide.elements.push({ id: newId, type: 'line', x: 120, y: 240, w: 680, h: 20, borderColor: fg, borderWidth: 3 });
+  } else if (type === 'callout') {
+    slide.elements.push({ id: newId, type: 'callout', x: 200, y: 170, w: 340, h: 120, text: '핵심 포인트 설명', fontSize: 18, color: '#1e293b', bg: '#fef3c7', bold: false, align: 'left', borderColor: '#f59e0b', borderWidth: 2, borderRadius: 14 });
+  } else if (type === 'chart') {
     slide.elements.push({
-      id: newId,
-      type: 'box',
-      x: 150,
-      y: 160,
-      w: 320,
-      h: 180,
-      text: '도형 / 카드 텍스트',
-      fontSize: 20,
-      color: '#0f172a',
-      bg: '#eff6ff',
-      bold: true,
-      align: 'center'
+      id: newId, type: 'chart', x: 180, y: 130, w: 540, h: 290, bg: '#ffffff', borderColor: '#cbd5e1', borderWidth: 1, borderRadius: 10,
+      chartData: { title: '분기별 매출 현황', labels: ['1Q', '2Q', '3Q', '4Q'], values: [42, 68, 55, 92], color: '#b7472a' },
     });
   } else if (type === 'table') {
     slide.elements.push({
-      id: newId,
-      type: 'table',
-      x: 100,
-      y: 160,
-      w: 720,
-      h: 200,
-      rows: [
-        ['구분', '주요 항목', '비고'],
-        ['항목 1', '세부 내용을 입력하세요', '완료'],
-        ['항목 2', '세부 내용을 입력하세요', '진행중']
-      ],
-      fontSize: 16,
-      color: '#0f172a',
-      bg: '#ffffff'
+      id: newId, type: 'table', x: 100, y: 160, w: 720, h: 200,
+      rows: [['구분', '주요 항목', '비고'], ['항목 1', '세부 내용을 입력하세요', '완료'], ['항목 2', '세부 내용을 입력하세요', '진행중']],
+      fontSize: 16, color: '#0f172a', bg: '#ffffff',
     });
   }
   selectedElementId = newId;
   savePptState();
   renderPptWorkspace();
+}
+
+function modifySelectedPptTable(action) {
+  const slide = pptDeck[currentSlideIndex];
+  const el = slide?.elements.find((item) => item.id === selectedElementId);
+  if (!el || el.type !== 'table' || !Array.isArray(el.rows)) {
+    showToast('먼저 슬라이드 안의 표를 선택해 주세요.');
+    return;
+  }
+  pushPptUndo();
+  const cols = el.rows[0]?.length || 3;
+  if (action === 'addRow') el.rows.push(new Array(cols).fill('새 내용'));
+  else if (action === 'delRow' && el.rows.length > 1) el.rows.pop();
+  else if (action === 'addCol') el.rows.forEach((r, i) => r.push(i === 0 ? '새 열' : '내용'));
+  else if (action === 'delCol' && cols > 1) el.rows.forEach((r) => r.pop());
+  savePptState();
+  renderCurrentSlideStage();
+}
+
+function editSelectedPptChartData() {
+  const slide = pptDeck[currentSlideIndex];
+  const el = slide?.elements.find((item) => item.id === selectedElementId);
+  if (!el || el.type !== 'chart') return;
+  const cd = el.chartData || { title: '차트', labels: ['A', 'B', 'C'], values: [10, 20, 30], color: '#b7472a' };
+  const title = prompt('차트 제목:', cd.title);
+  if (title === null) return;
+  const labels = prompt('항목 이름 (쉼표 구분):', (cd.labels || []).join(','));
+  if (labels === null) return;
+  const values = prompt('숫자 값 (쉼표 구분):', (cd.values || []).join(','));
+  if (values === null) return;
+  pushPptUndo();
+  el.chartData = {
+    ...cd,
+    title: title.trim() || '차트',
+    labels: labels.split(',').map((s) => s.trim()).filter(Boolean),
+    values: values.split(',').map((s) => parseFloat(s.trim()) || 0),
+  };
+  savePptState();
+  renderCurrentSlideStage();
+}
+
+function applySlideTheme(bgCss, isDark = false) {
+  const slide = pptDeck[currentSlideIndex];
+  if (!slide) return;
+  pushPptUndo();
+  slide.bg = bgCss;
+  slide.elements.forEach((el) => {
+    if (el.type === 'text' && (!el.bg || el.bg === 'transparent')) {
+      el.color = isDark ? '#ffffff' : '#0f172a';
+    }
+  });
+  savePptState();
+  renderPptWorkspace();
+}
+
+function applyCurrentBgToAllSlides() {
+  const cur = pptDeck[currentSlideIndex];
+  if (!cur) return;
+  pushPptUndo();
+  pptDeck.forEach((s) => { s.bg = cur.bg; });
+  savePptState();
+  renderPptWorkspace();
+  showToast('현재 배경이 모든 슬라이드에 적용되었습니다.');
+}
+
+function setPptAspectRatio(ratio) {
+  pptAspectRatio = ratio === '4:3' ? '4:3' : '16:9';
+  renderPptWorkspace();
+  showToast(`슬라이드 크기: ${pptAspectRatio}`);
+}
+
+function togglePptSlideNumbers() {
+  pptShowSlideNumbers = !pptShowSlideNumbers;
+  renderPptWorkspace();
+  showToast(pptShowSlideNumbers ? '슬라이드 번호 표시' : '슬라이드 번호 숨김');
+}
+
+function promptPptFooterText() {
+  const txt = prompt('슬라이드 바닥글 텍스트 (비워두면 제거):', pptFooterText);
+  if (txt === null) return;
+  pptFooterText = txt.trim();
+  renderPptWorkspace();
+}
+
+function setSlideTransition(effect) {
+  const slide = pptDeck[currentSlideIndex];
+  if (!slide) return;
+  slide.transition = effect;
+  savePptState();
+  syncPptRibbonIndicators();
+  showToast(`화면 전환 효과: ${effect}`);
+}
+
+function applyTransitionToAll() {
+  const eff = pptDeck[currentSlideIndex]?.transition || 'fade';
+  pptDeck.forEach((s) => { s.transition = eff; });
+  savePptState();
+  showToast(`모든 슬라이드에 '${eff}' 전환이 적용되었습니다.`);
+}
+
+function togglePptNotesBar() {
+  const bar = document.querySelector('.ppt-bottom-notes');
+  if (!bar) return;
+  bar.style.display = bar.style.display === 'none' ? 'flex' : 'none';
 }
 
 function triggerPptImageUpload() {
@@ -3345,17 +4810,10 @@ function handlePptImageFile(event) {
   event.target.value = '';
   const reader = new FileReader();
   reader.onload = () => {
+    pushPptUndo();
     const slide = pptDeck[currentSlideIndex];
     const newId = 'el_' + Date.now();
-    slide.elements.push({
-      id: newId,
-      type: 'image',
-      x: 200,
-      y: 120,
-      w: 420,
-      h: 280,
-      src: reader.result
-    });
+    slide.elements.push({ id: newId, type: 'image', x: 200, y: 120, w: 420, h: 280, src: reader.result });
     selectedElementId = newId;
     savePptState();
     renderPptWorkspace();
@@ -3366,6 +4824,7 @@ function handlePptImageFile(event) {
 function changeSlideBackground(bgHex) {
   const slide = pptDeck[currentSlideIndex];
   if (!slide) return;
+  pushPptUndo();
   slide.bg = bgHex;
   savePptState();
   renderPptWorkspace();
@@ -3378,10 +4837,52 @@ function saveCurrentSpeakerNotes(val) {
   savePptState();
 }
 
+function updatePresTimer() {
+  const el = document.getElementById('presentationTimer');
+  if (!el || !pptPresenterStartTs) return;
+  const sec = Math.floor((Date.now() - pptPresenterStartTs) / 1000);
+  el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+function togglePresentationNotes() {
+  pptShowPresNotes = !pptShowPresNotes;
+  const hud = document.getElementById('pptPresNotesHud');
+  if (!hud) return;
+  const slide = pptDeck[presentationIndex];
+  hud.textContent = slide?.notes ? `노트: ${slide.notes}` : '발표자 노트가 없습니다.';
+  hud.classList.toggle('hidden', !pptShowPresNotes);
+}
+
+function togglePresentationLaser() {
+  pptLaserMode = !pptLaserMode;
+  document.getElementById('pptPresentationModal')?.classList.toggle('laser-active', pptLaserMode);
+}
+
 function startSlideShow() {
   presentationIndex = currentSlideIndex;
+  if (pptDeck[presentationIndex]?.hidden) {
+    const firstVis = pptDeck.findIndex((s) => !s.hidden);
+    if (firstVis >= 0) presentationIndex = firstVis;
+  }
   const modal = document.getElementById('pptPresentationModal');
   modal.classList.remove('hidden');
+  pptPresenterStartTs = Date.now();
+  clearInterval(pptPresenterTimerId);
+  pptPresenterTimerId = setInterval(updatePresTimer, 1000);
+  updatePresTimer();
+
+  if (!modal.dataset.laserBound) {
+    modal.dataset.laserBound = '1';
+    modal.addEventListener('mousemove', (e) => {
+      if (!pptLaserMode) return;
+      const dot = document.getElementById('pptLaserDot');
+      if (dot) {
+        dot.style.left = `${e.clientX}px`;
+        dot.style.top = `${e.clientY}px`;
+      }
+    });
+  }
+
   if (modal.requestFullscreen) modal.requestFullscreen().catch(() => {});
   renderPresentationSlide();
 }
@@ -3389,13 +4890,21 @@ function startSlideShow() {
 function closeSlideShow() {
   const modal = document.getElementById('pptPresentationModal');
   modal.classList.add('hidden');
+  clearInterval(pptPresenterTimerId);
+  pptPresenterTimerId = null;
+  pptLaserMode = false;
+  modal.classList.remove('laser-active');
   if (document.fullscreenElement && document.exitFullscreen) {
     document.exitFullscreen().catch(() => {});
   }
 }
 
 function stepPresentation(delta) {
-  const next = presentationIndex + delta;
+  let next = presentationIndex + delta;
+  const hasVisible = pptDeck.some((s) => !s.hidden);
+  while (hasVisible && next >= 0 && next < pptDeck.length && pptDeck[next]?.hidden) {
+    next += delta;
+  }
   if (next < 0 || next >= pptDeck.length) return;
   presentationIndex = next;
   renderPresentationSlide();
@@ -3407,30 +4916,45 @@ function renderPresentationSlide() {
     `${presentationIndex + 1} / ${pptDeck.length}`;
 
   const slide = pptDeck[presentationIndex];
-  const scale = Math.min(window.innerWidth / 960, window.innerHeight / 540) * 0.94;
+  const dims = getPptStageDims();
+  const scale = Math.min(window.innerWidth / dims.w, window.innerHeight / dims.h) * 0.94;
 
   const stageClone = document.createElement('div');
-  stageClone.className = 'ppt-slide-stage';
+  const trans = slide.transition && slide.transition !== 'none' ? ` ppt-trans-${slide.transition}` : '';
+  stageClone.className = `ppt-slide-stage${trans}`;
+  stageClone.style.width = `${dims.w}px`;
+  stageClone.style.height = `${dims.h}px`;
   stageClone.style.background = slide.bg || '#ffffff';
   stageClone.style.transform = `scale(${scale})`;
 
   slide.elements.forEach((el) => {
     const item = document.createElement('div');
-    item.className = 'ppt-item';
+    const shapeCls = ['circle', 'roundRect', 'callout', 'line', 'arrow', 'chart'].includes(el.type) ? ` ppt-shape-${el.type}` : '';
+    item.className = `ppt-item${shapeCls}`;
     item.style.left = `${el.x}px`;
     item.style.top = `${el.y}px`;
     item.style.width = `${el.w}px`;
     item.style.height = `${el.h}px`;
-    item.style.background = el.bg || 'transparent';
+    item.style.background = (el.type === 'arrow' || el.type === 'line') ? 'transparent' : (el.bg || 'transparent');
     item.style.color = el.color || '#0f172a';
+    item.style.fontFamily = el.fontFamily || "'Malgun Gothic', sans-serif";
     item.style.fontSize = `${el.fontSize || 20}px`;
     item.style.fontWeight = el.bold ? '700' : '400';
+    item.style.fontStyle = el.italic ? 'italic' : 'normal';
+    item.style.opacity = typeof el.opacity === 'number' ? String(el.opacity) : '1';
     item.style.textAlign = el.align || 'left';
-    if (el.type === 'box') {
-      item.style.borderRadius = '8px';
+    if (el.rotate) item.style.transform = `rotate(${el.rotate}deg)`;
+    if (el.type === 'box' || el.type === 'roundRect' || el.type === 'callout') {
+      item.style.borderRadius = typeof el.borderRadius === 'number' ? `${el.borderRadius}px` : '8px';
       item.style.padding = '16px';
     }
-    if (el.type === 'text' || el.type === 'box') {
+    if (el.type === 'arrow') {
+      item.innerHTML = `${buildPptArrowSvg(el)}<div style="position:relative;z-index:2;display:flex;align-items:center;justify-content:center;height:100%;">${escapeHtml(el.text || '')}</div>`;
+    } else if (el.type === 'line') {
+      item.innerHTML = `<div style="width:100%;height:${Math.max(2, el.borderWidth || 3)}px;background:${el.borderColor || el.color || '#334155'};position:absolute;top:50%;transform:translateY(-50%);"></div>`;
+    } else if (el.type === 'chart') {
+      item.innerHTML = buildPptChartSvg(el);
+    } else if (el.type === 'text' || el.type === 'box' || el.type === 'roundRect' || el.type === 'circle' || el.type === 'callout') {
       item.style.whiteSpace = 'pre-wrap';
       item.innerText = el.text || '';
     } else if (el.type === 'image') {
@@ -3439,9 +4963,7 @@ function renderPresentationSlide() {
       let tblHtml = '<table>';
       (el.rows || []).forEach((r, rIdx) => {
         tblHtml += '<tr>';
-        r.forEach((c) => {
-          tblHtml += rIdx === 0 ? `<th>${escapeHtml(c)}</th>` : `<td>${escapeHtml(c)}</td>`;
-        });
+        r.forEach((c) => { tblHtml += rIdx === 0 ? `<th>${escapeHtml(c)}</th>` : `<td>${escapeHtml(c)}</td>`; });
         tblHtml += '</tr>';
       });
       tblHtml += '</table>';
@@ -3450,20 +4972,32 @@ function renderPresentationSlide() {
     stageClone.appendChild(item);
   });
 
+  if (pptShowSlideNumbers || pptFooterText) {
+    const ftr = document.createElement('div');
+    ftr.className = 'ppt-slide-footer-bar';
+    if (isDarkBgCss(slide.bg)) ftr.style.color = 'rgba(226,232,240,0.8)';
+    ftr.innerHTML = `<span>${escapeHtml(pptFooterText)}</span><span>${pptShowSlideNumbers ? `${presentationIndex + 1} / ${pptDeck.length}` : ''}</span>`;
+    stageClone.appendChild(ftr);
+  }
+
   host.innerHTML = '';
   host.appendChild(stageClone);
+  const hud = document.getElementById('pptPresNotesHud');
+  if (hud && pptShowPresNotes) {
+    hud.textContent = slide.notes ? `노트: ${slide.notes}` : '발표자 노트가 없습니다.';
+  }
 }
 
 function buildPptxInstance() {
   if (typeof PptxGenJS === 'undefined') return null;
   const pptx = new PptxGenJS();
-  pptx.layout = 'LAYOUT_16x9';
+  pptx.layout = pptAspectRatio === '4:3' ? 'LAYOUT_4x3' : 'LAYOUT_16x9';
   const pxToIn = (px) => Number((px / 96).toFixed(3));
 
   pptDeck.forEach((s) => {
     const slide = pptx.addSlide();
     if (s.bg && s.bg !== 'transparent') {
-      slide.background = { color: s.bg.replace('#', '') };
+      slide.background = { color: extractPrimaryHex(s.bg, 'FFFFFF') };
     }
     if (s.notes) slide.addNotes(s.notes);
 
@@ -3472,35 +5006,57 @@ function buildPptxInstance() {
       const y = pxToIn(el.y);
       const w = pxToIn(el.w);
       const h = pxToIn(el.h);
+      const baseColor = extractPrimaryHex(el.color, '0F172A');
+      const fillHex = (el.bg && el.bg !== 'transparent') ? extractPrimaryHex(el.bg, '') : '';
 
-      if (el.type === 'text' || el.type === 'box') {
+      if (el.type === 'text' || el.type === 'box' || el.type === 'roundRect' || el.type === 'circle' || el.type === 'callout' || el.type === 'arrow') {
         const opts = {
-          x,
-          y,
-          w,
-          h,
+          x, y, w, h,
           fontSize: Math.round((el.fontSize || 20) * 0.75),
-          color: (el.color || '#0f172a').replace('#', ''),
+          color: baseColor,
           bold: Boolean(el.bold),
+          italic: Boolean(el.italic),
+          underline: el.underline ? { style: 'sng' } : undefined,
+          strike: Boolean(el.strike),
           align: el.align || 'left',
-          valign: 'top',
-          fontFace: 'Malgun Gothic'
+          valign: el.valign || (el.type === 'circle' || el.type === 'arrow' ? 'middle' : 'top'),
+          fontFace: 'Malgun Gothic',
+          rotate: el.rotate || 0,
         };
-        if (el.bg && el.bg !== 'transparent') {
-          opts.fill = { color: el.bg.replace('#', '') };
+        if (fillHex) opts.fill = { color: fillHex };
+        if (el.borderWidth && el.borderColor) {
+          opts.line = { color: extractPrimaryHex(el.borderColor, '64748B'), pt: el.borderWidth };
+        }
+        if (pptx.ShapeType) {
+          if (el.type === 'roundRect') opts.shape = pptx.ShapeType.roundRect;
+          else if (el.type === 'circle') opts.shape = pptx.ShapeType.ellipse;
+          else if (el.type === 'arrow') opts.shape = pptx.ShapeType.rightArrow;
+          else if (el.type === 'callout') opts.shape = pptx.ShapeType.wedgeRoundRectCallout;
         }
         slide.addText(el.text || '', opts);
+      } else if (el.type === 'line') {
+        if (pptx.ShapeType) {
+          slide.addShape(pptx.ShapeType.line, {
+            x, y: y + h / 2, w, h: 0,
+            line: { color: extractPrimaryHex(el.borderColor || el.color, '334155'), width: Math.max(1, el.borderWidth || 2) },
+          });
+        }
+      } else if (el.type === 'chart' && el.chartData && pptx.ChartType) {
+        try {
+          slide.addChart(pptx.ChartType.bar, [{
+            name: el.chartData.title || '값',
+            labels: el.chartData.labels || [],
+            values: el.chartData.values || [],
+          }], { x, y, w, h, showTitle: true, title: el.chartData.title || '차트' });
+        } catch (_) {}
       } else if (el.type === 'image' && el.src) {
         slide.addImage({ data: el.src, x, y, w, h });
       } else if (el.type === 'table' && Array.isArray(el.rows)) {
         slide.addTable(el.rows, {
-          x,
-          y,
-          w,
-          fontSize: 13,
+          x, y, w, fontSize: 13,
           border: { pt: 1, color: '94a3b8' },
           fill: { color: 'FFFFFF' },
-          fontFace: 'Malgun Gothic'
+          fontFace: 'Malgun Gothic',
         });
       }
     });

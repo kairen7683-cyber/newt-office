@@ -1,19 +1,19 @@
-/* NewtOffice AI Service Worker (v23) */
-const CACHE_NAME = 'newtoffice-v23';
+/* NewtOffice AI Service Worker (v24) */
+const CACHE_NAME = 'newtoffice-v24';
 const APP_SHELL = [
   './',
   './index.html',
   './draft.html',
-  './style.css?v=20270101v23',
-  './mobile.css?v=20270101v23',
-  './draft-planner.css?v=20270101v23',
-  './pdf-studio.css?v=20270101v23',
-  './xlsx-style.js?v=20270101v23',
-  './docx-style.js?v=20270101v23',
-  './app.js?v=20270101v23',
-  './draft-planner.js?v=20270101v23',
-  './pdf-studio.js?v=20270101v23',
-  './office-ai.js?v=20270101v23',
+  './style.css?v=20270101v24',
+  './mobile.css?v=20270101v24',
+  './draft-planner.css?v=20270101v24',
+  './pdf-studio.css?v=20270101v24',
+  './xlsx-style.js?v=20270101v24',
+  './docx-style.js?v=20270101v24',
+  './app.js?v=20270101v24',
+  './draft-planner.js?v=20270101v24',
+  './pdf-studio.js?v=20270101v24',
+  './office-ai.js?v=20270101v24',
   './manifest.json',
   './icon.svg',
   './icon-192.png',

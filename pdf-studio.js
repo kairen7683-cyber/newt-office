@@ -1,5 +1,5 @@
-/* NewtOffice PDF Studio (v23)
- * - PDF.js HiDPI Viewer, Thumbnails, Zoom/Pinch-Zoom & Text Search
+/* NewtOffice PDF Studio (v24)
+ * - PDF.js Continuous Multi-Page HiDPI Viewer, Thumbnails, Zoom/Pinch-Zoom & Text Search
  * - pdf-lib Page Operations: Merge, Extract/Split, Rotate 90°, Reorder, Delete
  * - Interactive Annotations: Korean Text Stamp (3x HiDPI PNG), Highlight, Signature Pad
  * - Home Server WeasyPrint Office -> PDF Export & PyMuPDF AI/Word/Excel Extraction
@@ -31,6 +31,11 @@
     showThumbs: window.innerWidth > 768,
     renderSeq: 0,
     lastPageSize: { w: 595, h: 842 },
+    pageMeta: [],         // [{ pageNum, w, h, renderedScale, renderTask, scale }]
+    observer: null,
+    zoomRenderTimer: null,
+    scrollSpyRaf: 0,
+    suppressScrollSpyUntil: 0,
   };
 
   function toast(msg) {
@@ -202,10 +207,7 @@
               </div>
             </div>
 
-            <div id="pdfPageHost" class="pdf-page-host" style="display:none;">
-              <canvas id="pdfMainCanvas"></canvas>
-              <div id="pdfAnnotLayer" class="pdf-annot-layer"></div>
-            </div>
+            <div id="pdfPagesStack" class="pdf-pages-stack" style="display:none;"></div>
           </div>
         </div>
 
@@ -345,8 +347,7 @@
     canvas.addEventListener('pointercancel', end);
   }
 
-  function bindAnnotLayerEvents() {
-    const layer = document.getElementById('pdfAnnotLayer');
+  function bindAnnotLayerEvents(layer, pageNum) {
     if (!layer || layer.dataset.bound === '1') return;
     layer.dataset.bound = '1';
 
@@ -355,9 +356,11 @@
 
     layer.addEventListener('pointerdown', (e) => {
       if (e.target !== layer) return;
+      state.currentPage = pageNum;
+      syncPageIndicators(false);
       if (state.tool === 'select') {
         state.selectedAnnotId = null;
-        renderAnnotations();
+        renderAnnotations(pageNum);
         return;
       }
       if (!state.pdfDoc) return;
@@ -369,7 +372,7 @@
         const id = `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         state.annotations.push({
           id,
-          page: state.currentPage,
+          page: pageNum,
           type: 'text',
           rx,
           ry,
@@ -382,7 +385,8 @@
         state.selectedAnnotId = id;
         state.tool = 'select';
         updateToolUI();
-        renderAnnotations();
+        renderAnnotations(pageNum);
+        updateStatusBar();
         setTimeout(() => {
           const el = layer.querySelector(`[data-annot-id="${id}"] .pdf-annot-text`);
           if (el) {
@@ -437,7 +441,7 @@
       const id = `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       state.annotations.push({
         id,
-        page: state.currentPage,
+        page: pageNum,
         type: 'highlight',
         rx: x,
         ry: y,
@@ -446,7 +450,8 @@
         color: state.annotColor,
       });
       state.selectedAnnotId = id;
-      renderAnnotations();
+      renderAnnotations(pageNum);
+      updateStatusBar();
     };
     layer.addEventListener('pointerup', finishDraw);
     layer.addEventListener('pointercancel', finishDraw);
@@ -459,7 +464,6 @@
     if (!host) return;
     host.innerHTML = buildMarkup();
     ensureModals();
-    bindAnnotLayerEvents();
 
     const mergeInput = document.getElementById('pdfMergeInput');
     if (mergeInput) {
@@ -475,13 +479,17 @@
     }
 
     const scrollEl = document.getElementById('pdfCanvasScroll');
-    if (scrollEl && root.OfficePinchZoom && typeof root.OfficePinchZoom._bindContainer === 'function') {
-      root.OfficePinchZoom._bindContainer(scrollEl);
+    if (scrollEl) {
+      if (root.OfficePinchZoom && typeof root.OfficePinchZoom._bindContainer === 'function') {
+        root.OfficePinchZoom._bindContainer(scrollEl);
+      }
+      scrollEl.addEventListener('scroll', scheduleScrollSpy, { passive: true });
     }
 
     window.addEventListener('resize', () => {
       if (state.pdfDoc && typeof currentMode !== 'undefined' && currentMode === 'pdf') {
-        renderCurrentPage();
+        layoutAllPageHosts();
+        scheduleVisiblePagesRender(120);
       }
     });
 
@@ -491,15 +499,47 @@
 
   function onEnterMode() {
     if (!state.initialized) init();
+    const scrollEl = document.getElementById('pdfCanvasScroll');
+    if (scrollEl && root.OfficePinchZoom && typeof root.OfficePinchZoom._bindContainer === 'function') {
+      root.OfficePinchZoom._bindContainer(scrollEl);
+    }
     updateStatusBar();
     if (state.pdfDoc) {
-      requestAnimationFrame(() => renderCurrentPage());
+      requestAnimationFrame(() => {
+        layoutAllPageHosts();
+        renderVisiblePages();
+      });
     }
   }
 
   function setExternalZoom(pct) {
     state.externalZoomPct = Math.max(40, Math.min(200, Number(pct) || 100));
-    if (state.pdfDoc) renderCurrentPage();
+    if (!state.pdfDoc) return;
+    layoutAllPageHosts();
+    scheduleVisiblePagesRender(110);
+  }
+
+  function syncPageIndicators(scrollThumbIntoView = false) {
+    const pageInput = document.getElementById('pdfPageInput');
+    const pageTotal = document.getElementById('pdfPageTotal');
+    const mobLbl = document.getElementById('pdfMobPageLabel');
+    if (pageInput) {
+      pageInput.value = String(state.currentPage);
+      pageInput.max = String(state.pageCount);
+    }
+    if (pageTotal) pageTotal.textContent = String(state.pageCount);
+    if (mobLbl) mobLbl.textContent = `${state.currentPage} / ${state.pageCount}`;
+
+    let activeThumb = null;
+    document.querySelectorAll('.pdf-thumb-item').forEach((el) => {
+      const isActive = Number(el.dataset.page) === state.currentPage;
+      el.classList.toggle('active', isActive);
+      if (isActive) activeThumb = el;
+    });
+    if (scrollThumbIntoView && activeThumb && state.showThumbs) {
+      activeThumb.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    }
+    updateStatusBar();
   }
 
   function updateStatusBar() {
@@ -509,7 +549,7 @@
     const met = document.getElementById('statusMetricsText');
     if (ready) ready.textContent = state.pdfDoc ? `페이지 ${state.currentPage} / ${state.pageCount}` : 'PDF 대기 중';
     if (ctx) ctx.textContent = 'PDF 스튜디오';
-    if (met) met.textContent = state.annotations.length ? `미저장 주석 ${state.annotations.length}개` : '열람 · 편집 · AI 지원';
+    if (met) met.textContent = state.annotations.length ? `미저장 주석 ${state.annotations.length}개` : '연속 스크롤 · 편집 · AI 지원';
   }
 
   function updateToolUI() {
@@ -519,21 +559,32 @@
     document.querySelectorAll('[data-pdf-mob-tool]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.pdfMobTool === state.tool);
     });
-    const layer = document.getElementById('pdfAnnotLayer');
-    if (layer) {
+    document.querySelectorAll('.pdf-annot-layer').forEach((layer) => {
       layer.classList.remove('tool-text', 'tool-highlight');
       if (state.tool === 'text') layer.classList.add('tool-text');
       else if (state.tool === 'highlight') layer.classList.add('tool-highlight');
-    }
+    });
   }
 
-  /* ==================== LOAD / RENDER ==================== */
+  /* ==================== LOAD / CONTINUOUS MULTI-PAGE RENDER ==================== */
   async function loadPdfFile(file) {
     if (!file) return;
     if (!state.initialized) init();
     const buf = await file.arrayBuffer();
     const baseName = file.name.replace(/\.[^/.]+$/, '');
     await loadPdfBytes(new Uint8Array(buf), baseName, true);
+  }
+
+  function teardownObserver() {
+    if (state.observer) {
+      state.observer.disconnect();
+      state.observer = null;
+    }
+    (state.pageMeta || []).forEach((m) => {
+      if (m && m.renderTask && typeof m.renderTask.cancel === 'function') {
+        try { m.renderTask.cancel(); } catch (_) {}
+      }
+    });
   }
 
   async function loadPdfBytes(uint8Array, title, resetAnnots = true) {
@@ -544,6 +595,8 @@
       return;
     }
     ensurePdfJsWorker();
+    teardownObserver();
+
     state.pdfBytes = uint8Array instanceof Uint8Array ? uint8Array : new Uint8Array(uint8Array);
     if (resetAnnots) state.annotations = [];
     state.selectedAnnotId = null;
@@ -551,8 +604,7 @@
     const loadTask = root.pdfjsLib.getDocument({ data: state.pdfBytes.slice() });
     state.pdfDoc = await loadTask.promise;
     state.pageCount = state.pdfDoc.numPages || 1;
-    state.currentPage = Math.max(1, Math.min(state.pageCount, state.currentPage || 1));
-    if (resetAnnots) state.currentPage = 1;
+    state.currentPage = resetAnnots ? 1 : Math.max(1, Math.min(state.pageCount, state.currentPage || 1));
 
     if (title) {
       const ti = document.getElementById('docTitleInput');
@@ -560,14 +612,257 @@
       try { localStorage.setItem('newt_office_doc_title_v3', title); } catch (_) {}
     }
 
-    const empty = document.getElementById('pdfEmptyWrap');
-    const host = document.getElementById('pdfPageHost');
-    if (empty) empty.style.display = 'none';
-    if (host) host.style.display = 'block';
+    // Collect base dimensions for accurate scrollbars
+    const firstPage = await state.pdfDoc.getPage(1);
+    const vpFirst = firstPage.getViewport({ scale: 1 });
+    state.lastPageSize = { w: vpFirst.width, h: vpFirst.height };
 
-    await renderCurrentPage();
+    state.pageMeta = [];
+    const probeLimit = state.pageCount <= 30 ? state.pageCount : 1;
+    for (let i = 1; i <= state.pageCount; i++) {
+      let w = vpFirst.width;
+      let h = vpFirst.height;
+      if (i > 1 && i <= probeLimit) {
+        try {
+          const p = await state.pdfDoc.getPage(i);
+          const vp = p.getViewport({ scale: 1 });
+          w = vp.width;
+          h = vp.height;
+        } catch (_) {}
+      }
+      state.pageMeta.push({ pageNum: i, w, h, scale: 1, renderedScale: 0, renderTask: null });
+    }
+
+    const empty = document.getElementById('pdfEmptyWrap');
+    const stack = document.getElementById('pdfPagesStack');
+    if (empty) empty.style.display = 'none';
+    if (stack) {
+      stack.style.display = 'flex';
+      buildPagesStackDOM(stack);
+    }
+
+    layoutAllPageHosts();
+    setupIntersectionObserver();
+    syncPageIndicators(false);
+    updateToolUI();
+
+    const target = state.currentPage;
+    await renderPageCanvas(target);
+    if (target + 1 <= state.pageCount) renderPageCanvas(target + 1);
+    if (target > 1) {
+      goToPage(target, false);
+    } else {
+      const sc = document.getElementById('pdfCanvasScroll');
+      if (sc) sc.scrollTop = 0;
+    }
+
+    renderAnnotations();
     renderThumbnails();
-    updateStatusBar();
+  }
+
+  function buildPagesStackDOM(stack) {
+    stack.innerHTML = '';
+    for (let i = 1; i <= state.pageCount; i++) {
+      const wrap = document.createElement('div');
+      wrap.className = 'pdf-page-wrap';
+      wrap.dataset.page = String(i);
+
+      const host = document.createElement('div');
+      host.className = 'pdf-page-host';
+      host.dataset.page = String(i);
+
+      const canvas = document.createElement('canvas');
+      canvas.className = 'pdf-page-canvas';
+      if (i === 1) canvas.id = 'pdfMainCanvas';
+      canvas.dataset.page = String(i);
+
+      const layer = document.createElement('div');
+      layer.className = 'pdf-annot-layer';
+      layer.dataset.page = String(i);
+      bindAnnotLayerEvents(layer, i);
+
+      const pill = document.createElement('div');
+      pill.className = 'pdf-page-footer-pill';
+      pill.textContent = `${i} / ${state.pageCount}`;
+
+      host.appendChild(canvas);
+      host.appendChild(layer);
+      wrap.appendChild(host);
+      wrap.appendChild(pill);
+      stack.appendChild(wrap);
+    }
+  }
+
+  function getScaleForPage(meta) {
+    const scrollEl = document.getElementById('pdfCanvasScroll');
+    const availW = scrollEl
+      ? Math.max(240, scrollEl.clientWidth - (window.innerWidth <= 768 ? 20 : 40))
+      : 800;
+    const fitScale = Math.min(1.6, availW / Math.max(1, meta.w));
+    return Math.max(0.4, fitScale * (state.externalZoomPct / 100));
+  }
+
+  function layoutAllPageHosts() {
+    if (!state.pdfDoc) return;
+    state.pageMeta.forEach((meta) => {
+      const host = document.querySelector(`.pdf-page-host[data-page="${meta.pageNum}"]`);
+      if (!host) return;
+      const scale = getScaleForPage(meta);
+      meta.scale = scale;
+      if (meta.pageNum === state.currentPage) {
+        state.baseScale = scale;
+      }
+      host.style.width = `${Math.round(meta.w * scale)}px`;
+      host.style.height = `${Math.round(meta.h * scale)}px`;
+    });
+    // Keep text annotation font-size proportional to zoom
+    document.querySelectorAll('.pdf-annot-text').forEach((txt) => {
+      const item = txt.closest('.pdf-annot-item');
+      const layer = txt.closest('.pdf-annot-layer');
+      const pNum = Number(layer?.dataset.page || state.currentPage);
+      const ann = state.annotations.find((a) => a.id === item?.dataset.annotId);
+      const meta = state.pageMeta[pNum - 1];
+      if (ann && meta) {
+        txt.style.fontSize = `${Math.max(11, Math.round((ann.fontSize || 15) * meta.scale))}px`;
+      }
+    });
+  }
+
+  function setupIntersectionObserver() {
+    const scrollEl = document.getElementById('pdfCanvasScroll');
+    if (!scrollEl || typeof IntersectionObserver === 'undefined') return;
+    state.observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const pNum = Number(entry.target.dataset.page);
+        if (!pNum) return;
+        const meta = state.pageMeta[pNum - 1];
+        if (!meta) return;
+        if (Math.abs((meta.renderedScale || 0) - meta.scale) > 0.04) {
+          renderPageCanvas(pNum);
+        }
+      });
+    }, {
+      root: scrollEl,
+      rootMargin: '500px 0px',
+      threshold: 0.01,
+    });
+    document.querySelectorAll('.pdf-page-host').forEach((host) => {
+      state.observer.observe(host);
+    });
+  }
+
+  async function renderPageCanvas(pageNum) {
+    if (!state.pdfDoc) return;
+    const meta = state.pageMeta[pageNum - 1];
+    if (!meta) return;
+    const canvas = document.querySelector(`.pdf-page-canvas[data-page="${pageNum}"]`);
+    const host = document.querySelector(`.pdf-page-host[data-page="${pageNum}"]`);
+    if (!canvas || !host) return;
+
+    if (meta.renderTask && typeof meta.renderTask.cancel === 'function') {
+      try { meta.renderTask.cancel(); } catch (_) {}
+      meta.renderTask = null;
+    }
+
+    const page = await state.pdfDoc.getPage(pageNum);
+    const vp1 = page.getViewport({ scale: 1 });
+    if (Math.abs(vp1.width - meta.w) > 1 || Math.abs(vp1.height - meta.h) > 1) {
+      meta.w = vp1.width;
+      meta.h = vp1.height;
+      meta.scale = getScaleForPage(meta);
+      host.style.width = `${Math.round(meta.w * meta.scale)}px`;
+      host.style.height = `${Math.round(meta.h * meta.scale)}px`;
+    }
+
+    const scale = meta.scale || getScaleForPage(meta);
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const renderVp = page.getViewport({ scale: scale * dpr });
+
+    const nextW = Math.round(renderVp.width);
+    const nextH = Math.round(renderVp.height);
+    if (canvas.width !== nextW || canvas.height !== nextH) {
+      canvas.width = nextW;
+      canvas.height = nextH;
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const task = page.render({ canvasContext: ctx, viewport: renderVp });
+    meta.renderTask = task;
+    try {
+      await task.promise;
+      if (meta.renderTask === task) {
+        meta.renderedScale = scale;
+        meta.renderTask = null;
+      }
+    } catch (err) {
+      if (err?.name !== 'RenderingCancelledException') {
+        console.warn('PDF render error on page', pageNum, err);
+      }
+    }
+  }
+
+  function renderVisiblePages() {
+    const scrollEl = document.getElementById('pdfCanvasScroll');
+    if (!scrollEl || !state.pdfDoc) return;
+    const viewTop = scrollEl.scrollTop - 450;
+    const viewBot = scrollEl.scrollTop + scrollEl.clientHeight + 450;
+    state.pageMeta.forEach((meta) => {
+      const wrap = document.querySelector(`.pdf-page-wrap[data-page="${meta.pageNum}"]`);
+      if (!wrap) return;
+      const top = wrap.offsetTop;
+      const bot = top + wrap.offsetHeight;
+      if (bot >= viewTop && top <= viewBot) {
+        if (Math.abs((meta.renderedScale || 0) - meta.scale) > 0.04) {
+          renderPageCanvas(meta.pageNum);
+        }
+      }
+    });
+  }
+
+  function scheduleVisiblePagesRender(delayMs = 110) {
+    clearTimeout(state.zoomRenderTimer);
+    state.zoomRenderTimer = setTimeout(() => {
+      renderVisiblePages();
+    }, delayMs);
+  }
+
+  function scheduleScrollSpy() {
+    if (state.scrollSpyRaf) return;
+    state.scrollSpyRaf = requestAnimationFrame(() => {
+      state.scrollSpyRaf = 0;
+      if (!state.pdfDoc || Date.now() < state.suppressScrollSpyUntil) return;
+      const scrollEl = document.getElementById('pdfCanvasScroll');
+      if (!scrollEl) return;
+      const midY = scrollEl.scrollTop + scrollEl.clientHeight * 0.42;
+      let bestPage = state.currentPage;
+      let bestDist = Infinity;
+      const wraps = scrollEl.querySelectorAll('.pdf-page-wrap');
+      wraps.forEach((wrap) => {
+        const pNum = Number(wrap.dataset.page);
+        const top = wrap.offsetTop;
+        const bot = top + wrap.offsetHeight;
+        if (midY >= top && midY <= bot) {
+          bestPage = pNum;
+          bestDist = 0;
+        } else {
+          const dist = Math.min(Math.abs(midY - top), Math.abs(midY - bot));
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestPage = pNum;
+          }
+        }
+      });
+      if (bestPage !== state.currentPage) {
+        state.currentPage = bestPage;
+        const meta = state.pageMeta[bestPage - 1];
+        if (meta) state.baseScale = meta.scale;
+        syncPageIndicators(true);
+      }
+    });
   }
 
   async function createBlankPdf() {
@@ -585,54 +880,10 @@
 
   async function renderCurrentPage() {
     if (!state.pdfDoc) return;
-    const seq = ++state.renderSeq;
-    const page = await state.pdfDoc.getPage(state.currentPage);
-    if (seq !== state.renderSeq) return;
-
-    const scrollEl = document.getElementById('pdfCanvasScroll');
-    const host = document.getElementById('pdfPageHost');
-    const canvas = document.getElementById('pdfMainCanvas');
-    if (!scrollEl || !host || !canvas) return;
-
-    const vp1 = page.getViewport({ scale: 1 });
-    state.lastPageSize = { w: vp1.width, h: vp1.height };
-
-    const availW = Math.max(240, scrollEl.clientWidth - (window.innerWidth <= 768 ? 16 : 36));
-    const fitScale = Math.min(1.6, availW / vp1.width);
-    const scale = Math.max(0.4, fitScale * (state.externalZoomPct / 100));
-    state.baseScale = scale;
-
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-    const cssVp = page.getViewport({ scale });
-    const renderVp = page.getViewport({ scale: scale * dpr });
-
-    host.style.width = `${Math.round(cssVp.width)}px`;
-    host.style.height = `${Math.round(cssVp.height)}px`;
-    canvas.width = Math.round(renderVp.width);
-    canvas.height = Math.round(renderVp.height);
-
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
-    if (seq !== state.renderSeq) return;
-
-    const pageInput = document.getElementById('pdfPageInput');
-    const pageTotal = document.getElementById('pdfPageTotal');
-    const mobLbl = document.getElementById('pdfMobPageLabel');
-    if (pageInput) {
-      pageInput.value = String(state.currentPage);
-      pageInput.max = String(state.pageCount);
-    }
-    if (pageTotal) pageTotal.textContent = String(state.pageCount);
-    if (mobLbl) mobLbl.textContent = `${state.currentPage} / ${state.pageCount}`;
-
-    document.querySelectorAll('.pdf-thumb-item').forEach((el) => {
-      el.classList.toggle('active', Number(el.dataset.page) === state.currentPage);
-    });
-
+    layoutAllPageHosts();
+    await renderPageCanvas(state.currentPage);
     renderAnnotations();
-    updateStatusBar();
+    syncPageIndicators(false);
   }
 
   async function renderThumbnails() {
@@ -667,79 +918,117 @@
     }
   }
 
-  function renderAnnotations() {
-    const layer = document.getElementById('pdfAnnotLayer');
-    if (!layer) return;
-    layer.innerHTML = '';
-    const pageAnnots = state.annotations.filter((a) => a.page === state.currentPage);
-    pageAnnots.forEach((ann) => {
-      const item = document.createElement('div');
-      item.dataset.annotId = ann.id;
-      item.className = `pdf-annot-item${ann.id === state.selectedAnnotId ? ' selected' : ''}`;
-      item.style.left = `${ann.rx * 100}%`;
-      item.style.top = `${ann.ry * 100}%`;
-      if (ann.type !== 'text') {
-        item.style.width = `${ann.rw * 100}%`;
-        item.style.height = `${ann.rh * 100}%`;
-      }
+  function renderAnnotations(onlyPage = null) {
+    const layers = onlyPage
+      ? document.querySelectorAll(`.pdf-annot-layer[data-page="${onlyPage}"]`)
+      : document.querySelectorAll('.pdf-annot-layer');
 
-      if (ann.type === 'highlight') {
-        item.classList.add('pdf-annot-highlight');
-        item.style.background = ann.color || '#fde047';
-        item.style.opacity = '0.38';
-      } else if (ann.type === 'signature') {
-        item.classList.add('pdf-annot-signature');
-        const img = document.createElement('img');
-        img.src = ann.dataUrl;
-        img.alt = '서명';
-        item.appendChild(img);
-      } else if (ann.type === 'text') {
-        const txt = document.createElement('div');
-        txt.className = 'pdf-annot-text';
-        txt.contentEditable = 'true';
-        txt.textContent = ann.text || '';
-        txt.style.color = ann.color || '#111827';
-        txt.style.fontSize = `${Math.max(11, Math.round((ann.fontSize || 15) * state.baseScale))}px`;
-        txt.addEventListener('input', () => { ann.text = txt.innerText; });
-        txt.addEventListener('pointerdown', (e) => {
-          state.selectedAnnotId = ann.id;
-          item.classList.add('selected');
+    layers.forEach((layer) => {
+      const pNum = Number(layer.dataset.page || state.currentPage);
+      const meta = state.pageMeta[pNum - 1];
+      const pageScale = meta ? meta.scale : state.baseScale;
+      layer.innerHTML = '';
+      const pageAnnots = state.annotations.filter((a) => a.page === pNum);
+
+      pageAnnots.forEach((ann) => {
+        const item = document.createElement('div');
+        item.dataset.annotId = ann.id;
+        item.className = `pdf-annot-item${ann.id === state.selectedAnnotId ? ' selected' : ''}`;
+        item.style.left = `${ann.rx * 100}%`;
+        item.style.top = `${ann.ry * 100}%`;
+        if (ann.type !== 'text') {
+          item.style.width = `${ann.rw * 100}%`;
+          item.style.height = `${ann.rh * 100}%`;
+        }
+
+        if (ann.type === 'highlight') {
+          item.classList.add('pdf-annot-highlight');
+          item.style.background = ann.color || '#fde047';
+          item.style.opacity = '0.38';
+        } else if (ann.type === 'signature') {
+          item.classList.add('pdf-annot-signature');
+          const img = document.createElement('img');
+          img.src = ann.dataUrl;
+          img.alt = '서명';
+          item.appendChild(img);
+        } else if (ann.type === 'text') {
+          const txt = document.createElement('div');
+          txt.className = 'pdf-annot-text';
+          txt.contentEditable = 'true';
+          txt.textContent = ann.text || '';
+          txt.style.color = ann.color || '#111827';
+          txt.style.fontSize = `${Math.max(11, Math.round((ann.fontSize || 15) * pageScale))}px`;
+          txt.addEventListener('input', () => { ann.text = txt.innerText; });
+          txt.addEventListener('pointerdown', (e) => {
+            state.currentPage = pNum;
+            state.selectedAnnotId = ann.id;
+            item.classList.add('selected');
+            e.stopPropagation();
+          });
+          item.appendChild(txt);
+        }
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'pdf-annot-del-btn';
+        del.textContent = '×';
+        del.title = '삭제';
+        del.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
+          state.annotations = state.annotations.filter((x) => x.id !== ann.id);
+          state.selectedAnnotId = null;
+          renderAnnotations(pNum);
+          updateStatusBar();
         });
-        item.appendChild(txt);
-      }
+        item.appendChild(del);
 
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'pdf-annot-del-btn';
-      del.textContent = '×';
-      del.title = '삭제';
-      del.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        state.annotations = state.annotations.filter((x) => x.id !== ann.id);
-        state.selectedAnnotId = null;
-        renderAnnotations();
-        updateStatusBar();
-      });
-      item.appendChild(del);
+        if (ann.type === 'signature' || ann.type === 'highlight') {
+          const rz = document.createElement('div');
+          rz.className = 'pdf-annot-resize';
+          rz.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            rz.setPointerCapture?.(e.pointerId);
+            const lRect = layer.getBoundingClientRect();
+            const sx = e.clientX;
+            const sy = e.clientY;
+            const sw = ann.rw;
+            const sh = ann.rh;
+            const move = (me) => {
+              ann.rw = Math.max(0.04, Math.min(1 - ann.rx, sw + (me.clientX - sx) / lRect.width));
+              ann.rh = Math.max(0.025, Math.min(1 - ann.ry, sh + (me.clientY - sy) / lRect.height));
+              item.style.width = `${ann.rw * 100}%`;
+              item.style.height = `${ann.rh * 100}%`;
+            };
+            const up = () => {
+              window.removeEventListener('pointermove', move);
+              window.removeEventListener('pointerup', up);
+            };
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', up);
+          });
+          item.appendChild(rz);
+        }
 
-      if (ann.type === 'signature' || ann.type === 'highlight') {
-        const rz = document.createElement('div');
-        rz.className = 'pdf-annot-resize';
-        rz.addEventListener('pointerdown', (e) => {
+        // Drag to move
+        item.addEventListener('pointerdown', (e) => {
+          if (e.target === del || e.target.classList.contains('pdf-annot-resize')) return;
+          state.currentPage = pNum;
+          state.selectedAnnotId = ann.id;
+          document.querySelectorAll('.pdf-annot-item.selected').forEach((n) => n.classList.remove('selected'));
+          item.classList.add('selected');
+          if (ann.type === 'text' && e.target.classList.contains('pdf-annot-text')) return;
           e.stopPropagation();
-          e.preventDefault();
-          rz.setPointerCapture?.(e.pointerId);
           const lRect = layer.getBoundingClientRect();
           const sx = e.clientX;
           const sy = e.clientY;
-          const sw = ann.rw;
-          const sh = ann.rh;
+          const ox = ann.rx;
+          const oy = ann.ry;
           const move = (me) => {
-            ann.rw = Math.max(0.04, Math.min(1 - ann.rx, sw + (me.clientX - sx) / lRect.width));
-            ann.rh = Math.max(0.025, Math.min(1 - ann.ry, sh + (me.clientY - sy) / lRect.height));
-            item.style.width = `${ann.rw * 100}%`;
-            item.style.height = `${ann.rh * 100}%`;
+            ann.rx = Math.max(0, Math.min(0.95, ox + (me.clientX - sx) / lRect.width));
+            ann.ry = Math.max(0, Math.min(0.95, oy + (me.clientY - sy) / lRect.height));
+            item.style.left = `${ann.rx * 100}%`;
+            item.style.top = `${ann.ry * 100}%`;
           };
           const up = () => {
             window.removeEventListener('pointermove', move);
@@ -748,49 +1037,30 @@
           window.addEventListener('pointermove', move);
           window.addEventListener('pointerup', up);
         });
-        item.appendChild(rz);
-      }
 
-      // Drag to move
-      item.addEventListener('pointerdown', (e) => {
-        if (e.target === del || e.target.classList.contains('pdf-annot-resize')) return;
-        state.selectedAnnotId = ann.id;
-        layer.querySelectorAll('.pdf-annot-item').forEach((n) => n.classList.remove('selected'));
-        item.classList.add('selected');
-        if (ann.type === 'text' && e.target.classList.contains('pdf-annot-text')) return;
-        e.stopPropagation();
-        const lRect = layer.getBoundingClientRect();
-        const sx = e.clientX;
-        const sy = e.clientY;
-        const ox = ann.rx;
-        const oy = ann.ry;
-        const move = (me) => {
-          ann.rx = Math.max(0, Math.min(0.95, ox + (me.clientX - sx) / lRect.width));
-          ann.ry = Math.max(0, Math.min(0.95, oy + (me.clientY - sy) / lRect.height));
-          item.style.left = `${ann.rx * 100}%`;
-          item.style.top = `${ann.ry * 100}%`;
-        };
-        const up = () => {
-          window.removeEventListener('pointermove', move);
-          window.removeEventListener('pointerup', up);
-        };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', up);
+        layer.appendChild(item);
       });
-
-      layer.appendChild(item);
     });
   }
 
   /* ==================== NAVIGATION, SEARCH & TOOLS ==================== */
-  function goToPage(num) {
+  function goToPage(num, smooth = true) {
     if (!state.pdfDoc) return;
     const n = Math.max(1, Math.min(state.pageCount, parseInt(num, 10) || 1));
     state.currentPage = n;
     state.selectedAnnotId = null;
-    renderCurrentPage();
-    const sc = document.getElementById('pdfCanvasScroll');
-    if (sc) sc.scrollTop = 0;
+    const scrollEl = document.getElementById('pdfCanvasScroll');
+    const wrap = document.querySelector(`.pdf-page-wrap[data-page="${n}"]`);
+    if (scrollEl && wrap) {
+      state.suppressScrollSpyUntil = Date.now() + (smooth ? 550 : 120);
+      scrollEl.scrollTo({
+        top: Math.max(0, wrap.offsetTop - 12),
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    }
+    syncPageIndicators(true);
+    renderPageCanvas(n);
+    if (n + 1 <= state.pageCount) renderPageCanvas(n + 1);
   }
 
   function stepPage(delta) {
@@ -801,7 +1071,10 @@
     state.showThumbs = typeof force === 'boolean' ? force : !state.showThumbs;
     const rail = document.getElementById('pdfThumbRail');
     if (rail) rail.classList.toggle('hidden-rail', !state.showThumbs);
-    if (state.pdfDoc) setTimeout(() => renderCurrentPage(), 30);
+    if (state.pdfDoc) setTimeout(() => {
+      layoutAllPageHosts();
+      scheduleVisiblePagesRender(60);
+    }, 30);
   }
 
   function setTool(toolName) {

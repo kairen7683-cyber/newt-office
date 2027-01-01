@@ -11,10 +11,10 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=20270101v23" />
-  <link rel="stylesheet" href="mobile.css?v=20270101v23" />
-  <link rel="stylesheet" href="draft-planner.css?v=20270101v23" />
-  <link rel="stylesheet" href="pdf-studio.css?v=20270101v23" />
+  <link rel="stylesheet" href="style.css?v=20270101v24" />
+  <link rel="stylesheet" href="mobile.css?v=20270101v24" />
+  <link rel="stylesheet" href="draft-planner.css?v=20270101v24" />
+  <link rel="stylesheet" href="pdf-studio.css?v=20270101v24" />
 </head>
 <body class="theme-excel">
 
@@ -195,6 +195,10 @@
           <!-- 클립보드 -->
           <div class="r-group">
             <div class="r-controls">
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="handleUndo()" title="실행 취소 (Ctrl+Z)">↶ 취소</button>
+                <button class="r-small-row-btn" onclick="handleRedo()" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
+              </div>
               <button class="r-big-btn" onclick="pasteExcelCell()" title="붙여넣기 (Ctrl+V)">
                 <span class="r-big-icon">📋</span>
                 <span>붙여넣기</span>
@@ -202,6 +206,7 @@
               <div class="r-stack">
                 <button class="r-small-row-btn" onclick="cutExcelCell()">✂ 잘라내기</button>
                 <button class="r-small-row-btn" onclick="copyExcelCell()">📄 복사</button>
+                <button class="r-small-row-btn" id="excelFormatPainterBtn" onclick="toggleExcelFormatPainter()" title="서식 복사">🖌 서식 복사</button>
               </div>
             </div>
             <div class="r-group-title">클립보드</div>
@@ -225,11 +230,14 @@
                   <option value="18px">16</option>
                   <option value="22px">20</option>
                 </select>
+                <button class="r-icon-btn" onclick="nudgeExcelFontSize(2)" title="글자 크기 크게">A▲</button>
+                <button class="r-icon-btn" onclick="nudgeExcelFontSize(-2)" title="글자 크기 작게">A▼</button>
               </div>
               <div class="r-row">
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('bold')" title="굵게 (Ctrl+B)"><b>가</b></button>
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('italic')" title="기울임꼴 (Ctrl+I)"><i>가</i></button>
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('underline')" title="밑줄 (Ctrl+U)"><u>가</u></button>
+                <button class="r-icon-btn" onclick="formatSelectedExcelCells('strike')" title="취소선"><s>가</s></button>
                 <span class="r-mini-sep"></span>
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('border')" title="모든 테두리">⊞</button>
                 <label class="r-color-btn" title="채우기 색 (셀 배경)">
@@ -252,9 +260,14 @@
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('align', 'left')" title="왼쪽 맞춤">⫷</button>
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('align', 'center')" title="가운데 맞춤">⫸</button>
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('align', 'right')" title="오른쪽 맞춤">⫹</button>
+                <span class="r-mini-sep"></span>
+                <button class="r-icon-btn" onclick="formatSelectedExcelCells('vAlign', 'top')" title="위쪽 맞춤">⤒</button>
+                <button class="r-icon-btn" onclick="formatSelectedExcelCells('vAlign', 'middle')" title="세로 가운데">↕</button>
+                <button class="r-icon-btn" onclick="formatSelectedExcelCells('vAlign', 'bottom')" title="아래쪽 맞춤">⤓</button>
               </div>
               <div class="r-row">
-                <button class="r-wide-btn" onclick="formatSelectedExcelCells('bg', '#d9ead3')">🟩 강조 셀 스타일</button>
+                <button class="r-wide-btn" onclick="formatSelectedExcelCells('wrapText')" title="텍스트 줄 바꿈">↩ 줄바꿈</button>
+                <button class="r-wide-btn" onclick="toggleExcelMergePrompt()" title="셀 병합 및 해제">⊟ 병합</button>
                 <button class="r-wide-btn" onclick="formatSelectedExcelCells('clearStyle')">지우기</button>
               </div>
             </div>
@@ -276,6 +289,8 @@
                 <button class="r-icon-btn" onclick="applyExcelNumberPreset('currency')" title="회계 표시 형식 (₩)">₩</button>
                 <button class="r-icon-btn" onclick="applyExcelNumberPreset('percent')" title="백분율 스타일 (%)">%</button>
                 <button class="r-icon-btn" onclick="formatSelectedExcelCells('comma')" title="쉼표 스타일 (천 단위 구분)"><b>,</b></button>
+                <button class="r-icon-btn" onclick="adjustExcelDecimals(1)" title="소수 자릿수 늘림">.00</button>
+                <button class="r-icon-btn" onclick="adjustExcelDecimals(-1)" title="소수 자릿수 줄임">.0</button>
               </div>
             </div>
             <div class="r-group-title">표시 형식</div>
@@ -284,17 +299,17 @@
           <!-- 셀 -->
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="insertExcelRowAtCursor()">
-                <span class="r-big-icon">➕</span>
-                <span>행 삽입</span>
-              </button>
-              <button class="r-big-btn" onclick="insertExcelColAtCursor()">
-                <span class="r-big-icon">⫾</span>
-                <span>열 삽입</span>
-              </button>
-              <button class="r-big-btn" onclick="deleteExcelRowAtCursor()">
-                <span class="r-big-icon">🗑️</span>
-                <span>행 삭제</span>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="insertExcelRowAtCursor()">➕ 행 삽입</button>
+                <button class="r-small-row-btn" onclick="deleteExcelRowAtCursor()">➖ 행 삭제</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="insertExcelColAtCursor()">⫾ 열 삽입</button>
+                <button class="r-small-row-btn" onclick="deleteExcelColAtCursor()">🗑 열 삭제</button>
+              </div>
+              <button class="r-big-btn" onclick="autoFitExcelColumn()" title="현재 열 너비 자동 맞춤">
+                <span class="r-big-icon">↔</span>
+                <span>너비 맞춤</span>
               </button>
             </div>
             <div class="r-group-title">셀</div>
@@ -312,8 +327,14 @@
                 <span>자동 합계</span>
               </button>
               <div class="r-stack">
-                <button class="r-small-row-btn" onclick="loadExcelSample('formulas')">🧪 종합 함수 데모 시트</button>
-                <button class="r-small-row-btn" onclick="sortExcelColumn('asc')">🔼 오름차순 정렬</button>
+                <button class="r-small-row-btn" onclick="sortExcelColumn('asc')">▲ 오름차순</button>
+                <button class="r-small-row-btn" onclick="sortExcelColumn('desc')">▼ 내림차순</button>
+                <button class="r-small-row-btn" id="excelFilterBtn" onclick="toggleExcelFilter()">⛃ 필터</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="applyExcelConditionalFormat()">🎨 조건부 서식</button>
+                <button class="r-small-row-btn" onclick="openFindReplaceModal('excel')">🔎 찾기/바꾸기</button>
+                <button class="r-small-row-btn" onclick="formatSelectedExcelCells('bg', '#d9ead3')">🟩 강조 스타일</button>
               </div>
               <button class="r-big-btn highlight-save-big" onclick="exportExcelXLSX()">
                 <span class="r-big-icon">💾</span>
@@ -324,7 +345,7 @@
                 <span>PDF 저장</span>
               </button>
             </div>
-            <div class="r-group-title">함수 및 편집</div>
+            <div class="r-group-title">함수 · 분석 · 편집</div>
           </div>
         </div>
 
@@ -335,6 +356,10 @@
               <button class="r-big-btn" onclick="addNewExcelSheet()">
                 <span class="r-big-icon">📑</span>
                 <span>새 시트</span>
+              </button>
+              <button class="r-big-btn" onclick="duplicateActiveExcelSheet()">
+                <span class="r-big-icon">📋</span>
+                <span>시트 복제</span>
               </button>
               <button class="r-big-btn" onclick="addExcelRows(10)">
                 <span class="r-big-icon">⬇</span>
@@ -349,12 +374,41 @@
           </div>
           <div class="r-group">
             <div class="r-controls">
+              <button class="r-big-btn" onclick="openExcelChartModal('bar')">
+                <span class="r-big-icon">📊</span>
+                <span>막대 차트</span>
+              </button>
+              <button class="r-big-btn" onclick="openExcelChartModal('line')">
+                <span class="r-big-icon">📈</span>
+                <span>꺾은선 차트</span>
+              </button>
+              <button class="r-big-btn" onclick="openExcelChartModal('pie')">
+                <span class="r-big-icon">◔</span>
+                <span>원형 차트</span>
+              </button>
+            </div>
+            <div class="r-group-title">차트</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
               <button class="r-big-btn" onclick="insertTodayInExcel()">
                 <span class="r-big-icon">📅</span>
                 <span>오늘 날짜</span>
               </button>
+              <button class="r-big-btn" onclick="insertNowInExcel()">
+                <span class="r-big-icon">🕒</span>
+                <span>현재 시각</span>
+              </button>
+              <button class="r-big-btn" onclick="insertExcelNote()">
+                <span class="r-big-icon">💬</span>
+                <span>메모 삽입</span>
+              </button>
+              <button class="r-big-btn" onclick="insertExcelLink()">
+                <span class="r-big-icon">🔗</span>
+                <span>하이퍼링크</span>
+              </button>
             </div>
-            <div class="r-group-title">날짜/시간</div>
+            <div class="r-group-title">날짜 · 텍스트 · 링크</div>
           </div>
         </div>
 
@@ -362,20 +416,41 @@
         <div class="ribbon-panel" data-rpanel="layout">
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="toggleExcelGridlines()">
+              <button class="r-big-btn" id="excelGridToggleBtn" onclick="toggleExcelGridlines()">
                 <span class="r-big-icon">▦</span>
                 <span>눈금선 표시</span>
               </button>
+              <button class="r-big-btn" id="excelHeaderToggleBtn" onclick="toggleExcelHeaders()">
+                <span class="r-big-icon">▤</span>
+                <span>머리글 표시</span>
+              </button>
+              <button class="r-big-btn" id="excelFreezeBtn" onclick="toggleExcelFreezeTopRow()">
+                <span class="r-big-icon">❄</span>
+                <span>첫 행 고정</span>
+              </button>
+              <button class="r-big-btn" id="excelShowFormulasBtn" onclick="toggleExcelShowFormulas()">
+                <span class="r-big-icon" style="font-family:Georgia,serif;font-style:italic;font-weight:900;">fx</span>
+                <span>수식 표시</span>
+              </button>
+            </div>
+            <div class="r-group-title">시트 보기 옵션</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
               <button class="r-big-btn" onclick="window.print()">
                 <span class="r-big-icon">🖨️</span>
                 <span>시트 인쇄</span>
               </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(false)">
+                <span class="r-big-icon">📕</span>
+                <span>PDF 저장</span>
+              </button>
             </div>
-            <div class="r-group-title">시트 옵션</div>
+            <div class="r-group-title">인쇄 및 내보내기</div>
           </div>
         </div>
 
-        <!-- EXCEL > FORMULAS TAB (수식 라이브러리) -->
+        <!-- EXCEL > FORMULAS & DATA TAB -->
         <div class="ribbon-panel" data-rpanel="special">
           <div class="r-group">
             <div class="r-controls">
@@ -395,34 +470,52 @@
             <div class="r-controls">
               <button class="r-big-btn" onclick="openFunctionWizardModal('LOGIC')">
                 <span class="r-big-icon">⚖️</span>
-                <span>논리 (IF/IFS)</span>
+                <span>논리</span>
               </button>
               <button class="r-big-btn" onclick="openFunctionWizardModal('LOOKUP')">
                 <span class="r-big-icon">🔍</span>
-                <span>찾기/참조 (VLOOKUP)</span>
+                <span>찾기/참조</span>
               </button>
               <button class="r-big-btn" onclick="openFunctionWizardModal('MATH')">
                 <span class="r-big-icon">🧮</span>
-                <span>수학/삼각 (SUMIF)</span>
+                <span>수학/삼각</span>
               </button>
               <button class="r-big-btn" onclick="openFunctionWizardModal('STAT')">
                 <span class="r-big-icon">📈</span>
-                <span>통계 (COUNTIF)</span>
+                <span>통계</span>
               </button>
               <button class="r-big-btn" onclick="openFunctionWizardModal('TEXT')">
                 <span class="r-big-icon">🔤</span>
-                <span>텍스트 (LEFT/MID)</span>
+                <span>텍스트</span>
               </button>
               <button class="r-big-btn" onclick="openFunctionWizardModal('DATE')">
                 <span class="r-big-icon">📅</span>
-                <span>날짜/시간 (TODAY)</span>
+                <span>날짜/시간</span>
               </button>
               <button class="r-big-btn" onclick="openFunctionWizardModal('FINANCE')">
                 <span class="r-big-icon">💰</span>
-                <span>재무 (PMT/NPV)</span>
+                <span>재무</span>
               </button>
             </div>
-            <div class="r-group-title">함수 라이브러리 (카테고리별 400+ 함수)</div>
+            <div class="r-group-title">함수 라이브러리 (400+)</div>
+          </div>
+
+          <div class="r-group">
+            <div class="r-controls">
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="sortExcelColumn('asc')">▲ 오름차순 정렬</button>
+                <button class="r-small-row-btn" onclick="sortExcelColumn('desc')">▼ 내림차순 정렬</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="toggleExcelFilter()">⛃ 필터 토글</button>
+                <button class="r-small-row-btn" onclick="removeExcelDuplicateRows()">🧹 중복 행 제거</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="splitExcelTextToColumns()">⫴ 텍스트 나누기</button>
+                <button class="r-small-row-btn" onclick="recalculateExcelSheet()">↻ 수식 재계산</button>
+              </div>
+            </div>
+            <div class="r-group-title">데이터 도구</div>
           </div>
 
           <div class="r-group">
@@ -432,7 +525,7 @@
                 <span>실무 함수 데모</span>
               </button>
             </div>
-            <div class="r-group-title">예제 시트</div>
+            <div class="r-group-title">예제</div>
           </div>
         </div>
 
@@ -445,6 +538,10 @@
         <div class="ribbon-panel active" data-rpanel="home">
           <div class="r-group">
             <div class="r-controls">
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="execWordCmd('undo')" title="실행 취소 (Ctrl+Z)">↶ 취소</button>
+                <button class="r-small-row-btn" onclick="execWordCmd('redo')" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
+              </div>
               <button class="r-big-btn" onclick="execWordCmd('paste')">
                 <span class="r-big-icon">📋</span>
                 <span>붙여넣기</span>
@@ -452,6 +549,7 @@
               <div class="r-stack">
                 <button class="r-small-row-btn" onclick="execWordCmd('cut')">✂ 잘라내기</button>
                 <button class="r-small-row-btn" onclick="execWordCmd('copy')">📄 복사</button>
+                <button class="r-small-row-btn" onclick="execWordCmd('removeFormat')">⌫ 서식 지우기</button>
               </div>
             </div>
             <div class="r-group-title">클립보드</div>
@@ -477,12 +575,16 @@
                   <option value="24pt">24</option>
                   <option value="32pt">32</option>
                 </select>
+                <button class="r-icon-btn" onclick="nudgeWordFontSize(2)" title="글자 크기 크게">A▲</button>
+                <button class="r-icon-btn" onclick="nudgeWordFontSize(-2)" title="글자 크기 작게">A▼</button>
               </div>
               <div class="r-row">
                 <button class="r-icon-btn" onclick="execWordCmd('bold')" title="굵게 (Ctrl+B)"><b>가</b></button>
                 <button class="r-icon-btn" onclick="execWordCmd('italic')" title="기울임꼴 (Ctrl+I)"><i>가</i></button>
                 <button class="r-icon-btn" onclick="execWordCmd('underline')" title="밑줄 (Ctrl+U)"><u>가</u></button>
                 <button class="r-icon-btn" onclick="execWordCmd('strikeThrough')" title="취소선"><s>가</s></button>
+                <button class="r-icon-btn" onclick="execWordCmd('superscript')" title="위 첨자">x²</button>
+                <button class="r-icon-btn" onclick="execWordCmd('subscript')" title="아래 첨자">x₂</button>
                 <span class="r-mini-sep"></span>
                 <label class="r-color-btn" title="텍스트 강조 색 (형광펜)">
                   <span class="r-color-glyph">🖍️</span>
@@ -505,6 +607,12 @@
                 <span class="r-mini-sep"></span>
                 <button class="r-icon-btn" onclick="execWordCmd('indent')" title="들여쓰기">⇥</button>
                 <button class="r-icon-btn" onclick="execWordCmd('outdent')" title="내어쓰기">⇤</button>
+                <select class="r-select" style="width:62px;" title="줄 간격" onchange="setWordLineHeight(this.value)">
+                  <option value="1.15">1.15</option>
+                  <option value="1.5">1.5</option>
+                  <option value="1.75" selected>1.75</option>
+                  <option value="2.0">2.0</option>
+                </select>
               </div>
               <div class="r-row">
                 <button class="r-icon-btn" onclick="execWordCmd('justifyLeft')" title="왼쪽 맞춤">⫷</button>
@@ -530,12 +638,24 @@
                 <span style="font-size:14px;font-weight:700;color:#2b579a;">제목 2</span>
                 <small>소제목</small>
               </button>
+              <button class="word-style-gallery-btn" onclick="execWordCmd('formatBlock', 'H3')">
+                <span style="font-size:13px;font-weight:700;color:#3b82f6;">제목 3</span>
+                <small>세부 제목</small>
+              </button>
+              <button class="word-style-gallery-btn" onclick="insertWordBlockquote()">
+                <span style="font-size:13px;font-style:italic;color:#475569;">"인용"</span>
+                <small>인용구</small>
+              </button>
             </div>
             <div class="r-group-title">스타일</div>
           </div>
 
           <div class="r-group">
             <div class="r-controls">
+              <button class="r-big-btn" onclick="openFindReplaceModal('word')">
+                <span class="r-big-icon">🔎</span>
+                <span>찾기/바꾸기</span>
+              </button>
               <button class="r-big-btn" onclick="printWordDocument()">
                 <span class="r-big-icon">🖨️</span>
                 <span>인쇄 / PDF</span>
@@ -549,7 +669,7 @@
                 <span>PDF 저장</span>
               </button>
             </div>
-            <div class="r-group-title">내보내기</div>
+            <div class="r-group-title">편집 및 내보내기</div>
           </div>
         </div>
 
@@ -557,10 +677,31 @@
         <div class="ribbon-panel" data-rpanel="insert">
           <div class="r-group">
             <div class="r-controls">
+              <button class="r-big-btn" onclick="insertWordPageBreak()">
+                <span class="r-big-icon">⤓</span>
+                <span>페이지 나누기</span>
+              </button>
+              <button class="r-big-btn" onclick="insertWordCoverPage()">
+                <span class="r-big-icon">📘</span>
+                <span>표지 삽입</span>
+              </button>
+              <button class="r-big-btn" onclick="insertWordToc()">
+                <span class="r-big-icon">📑</span>
+                <span>목차 생성</span>
+              </button>
+            </div>
+            <div class="r-group-title">페이지</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
               <button class="r-big-btn" onclick="insertWordTable()">
                 <span class="r-big-icon">📅</span>
                 <span>표 삽입</span>
               </button>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="insertWordTableRow()">➕ 행 추가</button>
+                <button class="r-small-row-btn" onclick="insertWordTableCol()">⫾ 열 추가</button>
+              </div>
               <button class="r-big-btn" onclick="insertWordImage()">
                 <span class="r-big-icon">🖼️</span>
                 <span>그림 삽입</span>
@@ -576,6 +717,27 @@
             </div>
             <div class="r-group-title">표 및 일러스트레이션</div>
           </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="insertWordLink()">
+                <span class="r-big-icon">🔗</span>
+                <span>하이퍼링크</span>
+              </button>
+              <button class="r-big-btn" onclick="insertWordDateTime()">
+                <span class="r-big-icon">🕒</span>
+                <span>날짜/시간</span>
+              </button>
+              <button class="r-big-btn" onclick="insertWordSymbol()">
+                <span class="r-big-icon">Ω</span>
+                <span>특수 기호</span>
+              </button>
+              <button class="r-big-btn" onclick="insertWordHeaderFooter()">
+                <span class="r-big-icon">▭</span>
+                <span>머리/바닥글</span>
+              </button>
+            </div>
+            <div class="r-group-title">링크 · 머리글 · 기호</div>
+          </div>
         </div>
 
         <!-- WORD > LAYOUT TAB -->
@@ -590,6 +752,10 @@
                 <span class="r-big-icon">📃</span>
                 <span>좁은 여백</span>
               </button>
+              <button class="r-big-btn" onclick="setWordPageMargin('wide')">
+                <span class="r-big-icon">📋</span>
+                <span>넓은 여백</span>
+              </button>
               <button class="r-big-btn" onclick="setWordPageOrientation('portrait')">
                 <span class="r-big-icon">▯</span>
                 <span>세로 방향</span>
@@ -598,25 +764,74 @@
                 <span class="r-big-icon">▭</span>
                 <span>가로 방향</span>
               </button>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="setWordPaperSize('A4')">📏 A4 (210×297)</button>
+                <button class="r-small-row-btn" onclick="setWordPaperSize('Letter')">📏 Letter (216×279)</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="setWordColumns(1)">▤ 1단 레이아웃</button>
+                <button class="r-small-row-btn" onclick="setWordColumns(2)">▥ 2단 레이아웃</button>
+              </div>
             </div>
             <div class="r-group-title">페이지 설정</div>
           </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="ppt-theme-swatch" style="background:#ffffff;color:#0f172a;height:48px;" onclick="setWordPageBg('#ffffff')">흰색</button>
+              <button class="ppt-theme-swatch" style="background:#fefdf5;color:#334155;height:48px;" onclick="setWordPageBg('#fefdf5')">아이보리</button>
+              <button class="ppt-theme-swatch" style="background:#f0f6ff;color:#1e3a8a;height:48px;" onclick="setWordPageBg('#f0f6ff')">소프트 블루</button>
+              <button class="r-big-btn" onclick="toggleWordWatermark()">
+                <span class="r-big-icon">🗎</span>
+                <span>워터마크</span>
+              </button>
+              <button class="r-big-btn" onclick="toggleWordRuler()">
+                <span class="r-big-icon">📏</span>
+                <span>눈금자 표시</span>
+              </button>
+            </div>
+            <div class="r-group-title">페이지 배경</div>
+          </div>
         </div>
 
-        <!-- WORD > SPECIAL TAB -->
+        <!-- WORD > REVIEW / SPECIAL TAB -->
         <div class="ribbon-panel" data-rpanel="special">
           <div class="r-group">
             <div class="r-controls">
+              <button class="r-big-btn" onclick="openFindReplaceModal('word')">
+                <span class="r-big-icon">🔎</span>
+                <span>찾기/바꾸기</span>
+              </button>
               <button class="r-big-btn" onclick="alertWordCountReport()">
                 <span class="r-big-icon">🔢</span>
                 <span>단어 수 통계</span>
               </button>
+              <button class="r-big-btn" onclick="insertWordCommentHighlight()">
+                <span class="r-big-icon">💭</span>
+                <span>메모 강조</span>
+              </button>
+              <button class="r-big-btn" id="wordReadOnlyBtn" onclick="toggleWordReadOnly()">
+                <span class="r-big-icon">🔒</span>
+                <span>읽기 전용</span>
+              </button>
+            </div>
+            <div class="r-group-title">검토 · 교정</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
               <button class="r-big-btn" onclick="printWordDocument()">
                 <span class="r-big-icon">🖨️</span>
                 <span>PDF로 인쇄</span>
               </button>
+              <button class="r-big-btn highlight-save-big" onclick="exportWordDoc()">
+                <span class="r-big-icon">💾</span>
+                <span>.doc 저장</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(false)">
+                <span class="r-big-icon">📕</span>
+                <span>PDF 저장</span>
+              </button>
             </div>
-            <div class="r-group-title">검토</div>
+            <div class="r-group-title">내보내기</div>
           </div>
         </div>
 
@@ -629,13 +844,45 @@
         <div class="ribbon-panel active" data-rpanel="home">
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="addPptSlide()">
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="undoPpt()" title="실행 취소 (Ctrl+Z)">↶ 취소</button>
+                <button class="r-small-row-btn" onclick="redoPpt()" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="copyPptElement()" title="복사 (Ctrl+C)">📄 복사</button>
+                <button class="r-small-row-btn" onclick="cutPptElement()" title="잘라내기 (Ctrl+X)">✂ 잘라내기</button>
+                <button class="r-small-row-btn" onclick="pastePptElement()" title="붙여넣기 (Ctrl+V)">📋 붙여넣기</button>
+              </div>
+              <button class="r-big-btn" onclick="duplicateSelectedPptElement()" title="개체 복제 (Ctrl+D)">
+                <span class="r-big-icon">⧉</span>
+                <span>복제</span>
+              </button>
+            </div>
+            <div class="r-group-title">실행 취소 · 클립보드</div>
+          </div>
+
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="addPptSlide('titleContent')">
                 <span class="r-big-icon">➕</span>
                 <span>새 슬라이드</span>
               </button>
               <div class="r-stack">
-                <button class="r-small-row-btn" onclick="duplicatePptSlide()">📋 슬라이드 복제</button>
-                <button class="r-small-row-btn" onclick="deletePptSlide()">🗑️ 슬라이드 삭제</button>
+                <select id="pptLayoutSelect" class="r-select" style="width:108px;" title="슬라이드 레이아웃 적용" onchange="applyPptSlideLayout(this.value)">
+                  <option value="title">제목 슬라이드</option>
+                  <option value="titleContent" selected>제목 및 내용</option>
+                  <option value="twoCol">2단 비교</option>
+                  <option value="caption">캡션 포함</option>
+                  <option value="blank">빈 화면</option>
+                </select>
+                <div class="r-row">
+                  <button class="r-small-row-btn" onclick="duplicatePptSlide()" title="슬라이드 복제">📋 복제</button>
+                  <button class="r-small-row-btn" onclick="deletePptSlide()" title="슬라이드 삭제">🗑 삭제</button>
+                </div>
+                <div class="r-row">
+                  <button class="r-small-row-btn" onclick="movePptSlide(-1)" title="슬라이드 위로 이동">▲ 위로</button>
+                  <button class="r-small-row-btn" onclick="movePptSlide(1)" title="슬라이드 아래로 이동">▼ 아래로</button>
+                </div>
               </div>
             </div>
             <div class="r-group-title">슬라이드</div>
@@ -644,15 +891,32 @@
           <div class="r-group">
             <div class="r-controls-col">
               <div class="r-row">
+                <select class="r-select font-select" style="width:106px;" onchange="updateSelectedPptProp('fontFamily', this.value)" title="글꼴">
+                  <option value="'Malgun Gothic', sans-serif">맑은 고딕</option>
+                  <option value="Arial, sans-serif">Arial</option>
+                  <option value="'Batang', serif">바탕</option>
+                  <option value="Consolas, monospace">Consolas</option>
+                </select>
+                <select class="r-select size-select" onchange="updateSelectedPptProp('fontSize', Number(this.value))" title="글자 크기">
+                  <option value="14">14</option>
+                  <option value="18">18</option>
+                  <option value="20" selected>20</option>
+                  <option value="24">24</option>
+                  <option value="28">28</option>
+                  <option value="32">32</option>
+                  <option value="40">40</option>
+                  <option value="48">48</option>
+                  <option value="64">64</option>
+                </select>
                 <button class="r-icon-btn" onclick="nudgeSelectedPptFontSize(4)" title="글자 크기 크게">A▲</button>
                 <button class="r-icon-btn" onclick="nudgeSelectedPptFontSize(-4)" title="글자 크기 작게">A▼</button>
-                <button class="r-icon-btn" onclick="toggleSelectedPptBold()" title="굵게"><b>가</b></button>
-                <span class="r-mini-sep"></span>
-                <button class="r-icon-btn" onclick="updateSelectedPptProp('align', 'left')" title="왼쪽 맞춤">⫷</button>
-                <button class="r-icon-btn" onclick="updateSelectedPptProp('align', 'center')" title="가운데 맞춤">⫸</button>
-                <button class="r-icon-btn" onclick="updateSelectedPptProp('align', 'right')" title="오른쪽 맞춤">⫹</button>
               </div>
               <div class="r-row">
+                <button class="r-icon-btn" onclick="toggleSelectedPptBold()" title="굵게"><b>가</b></button>
+                <button class="r-icon-btn" onclick="toggleSelectedPptProp('italic')" title="기울임"><i>가</i></button>
+                <button class="r-icon-btn" onclick="toggleSelectedPptProp('underline')" title="밑줄"><u>가</u></button>
+                <button class="r-icon-btn" onclick="toggleSelectedPptProp('strike')" title="취소선"><s>가</s></button>
+                <span class="r-mini-sep"></span>
                 <label class="r-color-btn" title="글자 색상">
                   <span class="r-color-glyph" style="font-weight:800;color:#b7472a;">A</span>
                   <input type="color" value="#0f172a" onchange="updateSelectedPptProp('color', this.value)" />
@@ -661,39 +925,64 @@
                   <span class="r-color-glyph">🪣</span>
                   <input type="color" value="#eff6ff" onchange="updateSelectedPptProp('bg', this.value)" />
                 </label>
-                <button class="r-wide-btn" onclick="deleteSelectedPptElement()">🗑️ 선택 개체 삭제</button>
+                <button class="r-wide-btn" onclick="updateSelectedPptProp('bg', 'transparent')" title="채우기 없음">투명</button>
               </div>
             </div>
-            <div class="r-group-title">글꼴 및 도형 스타일</div>
+            <div class="r-group-title">글꼴</div>
           </div>
 
           <div class="r-group">
-            <div class="r-controls">
-              <button class="r-big-btn" onclick="addPptElement('text')">
-                <span class="r-big-icon">🔤</span>
-                <span>텍스트 상자</span>
-              </button>
-              <button class="r-big-btn" onclick="addPptElement('box')">
-                <span class="r-big-icon">⬛</span>
-                <span>도형 / 카드</span>
-              </button>
-              <button class="r-big-btn" onclick="addPptElement('table')">
-                <span class="r-big-icon">📊</span>
-                <span>표 삽입</span>
-              </button>
-              <button class="r-big-btn" onclick="triggerPptImageUpload()">
-                <span class="r-big-icon">🖼️</span>
-                <span>그림 삽입</span>
-              </button>
+            <div class="r-controls-col">
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="updateSelectedPptProp('align', 'left')" title="왼쪽 맞춤">⫷</button>
+                <button class="r-icon-btn" onclick="updateSelectedPptProp('align', 'center')" title="가운데 맞춤">⫸</button>
+                <button class="r-icon-btn" onclick="updateSelectedPptProp('align', 'right')" title="오른쪽 맞춤">⫹</button>
+                <span class="r-mini-sep"></span>
+                <button class="r-icon-btn" onclick="togglePptBullets()" title="글머리 기호 토글">•≡</button>
+              </div>
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="updateSelectedPptProp('valign', 'top')" title="위쪽 맞춤">⤒</button>
+                <button class="r-icon-btn" onclick="updateSelectedPptProp('valign', 'middle')" title="세로 중앙">↕</button>
+                <button class="r-icon-btn" onclick="updateSelectedPptProp('valign', 'bottom')" title="아래쪽 맞춤">⤓</button>
+                <select class="r-select" style="width:54px;" title="줄 간격" onchange="updateSelectedPptProp('lineHeight', Number(this.value))">
+                  <option value="1.1">1.1</option>
+                  <option value="1.4" selected>1.4</option>
+                  <option value="1.8">1.8</option>
+                </select>
+              </div>
             </div>
-            <div class="r-group-title">개체 삽입</div>
+            <div class="r-group-title">단락</div>
+          </div>
+
+          <div class="r-group">
+            <div class="r-controls-col">
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="addPptElement('text')" title="텍스트 상자">T</button>
+                <button class="r-icon-btn" onclick="addPptElement('box')" title="사각형">▭</button>
+                <button class="r-icon-btn" onclick="addPptElement('circle')" title="원 / 타원">◯</button>
+                <button class="r-icon-btn" onclick="addPptElement('arrow')" title="화살표">➔</button>
+                <button class="r-icon-btn" onclick="addPptElement('line')" title="직선">―</button>
+                <label class="r-color-btn" title="테두리 색상">
+                  <span class="r-color-glyph">▢</span>
+                  <input type="color" value="#64748b" onchange="updateSelectedPptProp('borderColor', this.value); updateSelectedPptProp('borderWidth', 2)" />
+                </label>
+              </div>
+              <div class="r-row">
+                <button class="r-wide-btn" onclick="reorderSelectedPptElement('front')" title="맨 앞으로">앞으로</button>
+                <button class="r-wide-btn" onclick="reorderSelectedPptElement('back')" title="맨 뒤로">뒤로</button>
+                <button class="r-icon-btn" onclick="alignSelectedPptElement('center')" title="가로 중앙 정렬">↔</button>
+                <button class="r-icon-btn" onclick="alignSelectedPptElement('middle')" title="세로 중앙 정렬">↕</button>
+                <button class="r-icon-btn" onclick="deleteSelectedPptElement()" title="선택 개체 삭제" style="color:#a4262c;">🗑</button>
+              </div>
+            </div>
+            <div class="r-group-title">그리기 · 정렬 · 순서</div>
           </div>
 
           <div class="r-group">
             <div class="r-controls">
               <button class="r-big-btn" onclick="startSlideShow()">
                 <span class="r-big-icon">▶️</span>
-                <span>슬라이드 쇼(F5)</span>
+                <span>발표(F5)</span>
               </button>
               <button class="r-big-btn highlight-save-big" onclick="exportPptxFile()">
                 <span class="r-big-icon">💾</span>
@@ -712,28 +1001,87 @@
         <div class="ribbon-panel" data-rpanel="insert">
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="addPptSlide()">
-                <span class="r-big-icon">➕</span>
-                <span>새 슬라이드</span>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="addPptSlide('title')">제목 슬라이드</button>
+                <button class="r-small-row-btn" onclick="addPptSlide('titleContent')">제목+내용</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="addPptSlide('twoCol')">2단 비교</button>
+                <button class="r-small-row-btn" onclick="addPptSlide('blank')">빈 슬라이드</button>
+              </div>
+            </div>
+            <div class="r-group-title">슬라이드</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="addPptElement('table')">
+                <span class="r-big-icon">📅</span>
+                <span>표 삽입</span>
               </button>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="modifySelectedPptTable('addRow')">➕ 행 추가</button>
+                <button class="r-small-row-btn" onclick="modifySelectedPptTable('delRow')">➖ 행 삭제</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="modifySelectedPptTable('addCol')">⫾ 열 추가</button>
+                <button class="r-small-row-btn" onclick="modifySelectedPptTable('delCol')">🗑 열 삭제</button>
+              </div>
+            </div>
+            <div class="r-group-title">표</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
               <button class="r-big-btn" onclick="addPptElement('text')">
                 <span class="r-big-icon">🔤</span>
-                <span>텍스트 상자</span>
+                <span>텍스트</span>
               </button>
               <button class="r-big-btn" onclick="addPptElement('box')">
                 <span class="r-big-icon">🟦</span>
-                <span>사각형 도형</span>
+                <span>사각형</span>
               </button>
-              <button class="r-big-btn" onclick="addPptElement('table')">
-                <span class="r-big-icon">📅</span>
-                <span>표</span>
+              <button class="r-big-btn" onclick="addPptElement('roundRect')">
+                <span class="r-big-icon">▢</span>
+                <span>둥근 사각</span>
+              </button>
+              <button class="r-big-btn" onclick="addPptElement('circle')">
+                <span class="r-big-icon">◯</span>
+                <span>원 / 타원</span>
+              </button>
+              <button class="r-big-btn" onclick="addPptElement('arrow')">
+                <span class="r-big-icon">➔</span>
+                <span>화살표</span>
+              </button>
+              <button class="r-big-btn" onclick="addPptElement('line')">
+                <span class="r-big-icon">―</span>
+                <span>직선</span>
+              </button>
+              <button class="r-big-btn" onclick="addPptElement('callout')">
+                <span class="r-big-icon">💬</span>
+                <span>말풍선</span>
               </button>
               <button class="r-big-btn" onclick="triggerPptImageUpload()">
                 <span class="r-big-icon">🖼️</span>
-                <span>이 기기의 그림</span>
+                <span>그림</span>
+              </button>
+              <button class="r-big-btn" onclick="addPptElement('chart')">
+                <span class="r-big-icon">📊</span>
+                <span>막대 차트</span>
               </button>
             </div>
-            <div class="r-group-title">슬라이드 및 개체</div>
+            <div class="r-group-title">도형 · 일러스트레이션 · 차트</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" id="pptSlideNumBtn" onclick="togglePptSlideNumbers()">
+                <span class="r-big-icon">#</span>
+                <span>슬라이드 번호</span>
+              </button>
+              <button class="r-big-btn" onclick="promptPptFooterText()">
+                <span class="r-big-icon">▭</span>
+                <span>바닥글 설정</span>
+              </button>
+            </div>
+            <div class="r-group-title">머리글/바닥글</div>
           </div>
         </div>
 
@@ -741,28 +1089,93 @@
         <div class="ribbon-panel" data-rpanel="layout">
           <div class="r-group">
             <div class="r-controls">
-              <button class="ppt-theme-swatch" style="background:#ffffff;color:#0f172a;" onclick="changeSlideBackground('#ffffff')">클린 화이트</button>
-              <button class="ppt-theme-swatch" style="background:#0f172a;color:#ffffff;" onclick="changeSlideBackground('#0f172a')">다크 네이비</button>
-              <button class="ppt-theme-swatch" style="background:#eff6ff;color:#1e3a8a;" onclick="changeSlideBackground('#eff6ff')">로열 블루</button>
-              <button class="ppt-theme-swatch" style="background:#ecfdf5;color:#065f46;" onclick="changeSlideBackground('#ecfdf5')">에메랄드</button>
-              <button class="ppt-theme-swatch" style="background:#fef2f2;color:#991b1b;" onclick="changeSlideBackground('#fef2f2')">코랄 레드</button>
-              <button class="ppt-theme-swatch" style="background:#f8fafc;color:#334155;" onclick="changeSlideBackground('#f8fafc')">소프트 그레이</button>
+              <button class="ppt-theme-swatch" style="background:#ffffff;color:#0f172a;" onclick="applySlideTheme('#ffffff', false)">화이트</button>
+              <button class="ppt-theme-swatch" style="background:#0f172a;color:#ffffff;" onclick="applySlideTheme('#0f172a', true)">다크 네이비</button>
+              <button class="ppt-theme-swatch" style="background:#eff6ff;color:#1e3a8a;" onclick="applySlideTheme('#eff6ff', false)">로열 블루</button>
+              <button class="ppt-theme-swatch" style="background:#ecfdf5;color:#065f46;" onclick="applySlideTheme('#ecfdf5', false)">에메랄드</button>
+              <button class="ppt-theme-swatch" style="background:#fef2f2;color:#991b1b;" onclick="applySlideTheme('#fef2f2', false)">코랄</button>
+              <button class="ppt-theme-swatch" style="background:#f8fafc;color:#334155;" onclick="applySlideTheme('#f8fafc', false)">그레이</button>
+              <button class="ppt-theme-swatch" style="background:#f5f3ff;color:#5b21b6;" onclick="applySlideTheme('#f5f3ff', false)">딥 퍼플</button>
+              <button class="ppt-theme-swatch" style="background:#fffbeb;color:#92400e;" onclick="applySlideTheme('#fffbeb', false)">웜 샌드</button>
+              <button class="r-big-btn" onclick="applyCurrentBgToAllSlides()">
+                <span class="r-big-icon">✦</span>
+                <span>모두 적용</span>
+              </button>
             </div>
-            <div class="r-group-title">슬라이드 배경 테마</div>
+            <div class="r-group-title">테마 갤러리</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <label class="r-color-btn" style="height:50px;flex-direction:column;padding:4px 8px;border:1px solid #cbd5e1;" title="배경 단색 직접 선택">
+                <span style="font-size:11px;font-weight:600;">단색</span>
+                <input type="color" value="#ffffff" onchange="changeSlideBackground(this.value)" />
+              </label>
+              <button class="ppt-theme-swatch grad-swatch" style="background:linear-gradient(135deg,#0ea5e9,#1e3a8a);" onclick="changeSlideBackground('linear-gradient(135deg,#0ea5e9,#1e3a8a)')">오션</button>
+              <button class="ppt-theme-swatch grad-swatch" style="background:linear-gradient(135deg,#f97316,#be123c);" onclick="changeSlideBackground('linear-gradient(135deg,#f97316,#be123c)')">선셋</button>
+              <button class="ppt-theme-swatch grad-swatch" style="background:linear-gradient(135deg,#334155,#0f172a);" onclick="changeSlideBackground('linear-gradient(135deg,#334155,#0f172a)')">슬레이트</button>
+              <button class="ppt-theme-swatch grad-swatch" style="background:linear-gradient(135deg,#10b981,#065f46);" onclick="changeSlideBackground('linear-gradient(135deg,#10b981,#065f46)')">민트</button>
+            </div>
+            <div class="r-group-title">배경 사용자 지정</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" id="pptRatio169Btn" onclick="setPptAspectRatio('16:9')">
+                <span class="r-big-icon">▭</span>
+                <span>16:9 와이드</span>
+              </button>
+              <button class="r-big-btn" id="pptRatio43Btn" onclick="setPptAspectRatio('4:3')">
+                <span class="r-big-icon">▢</span>
+                <span>4:3 표준</span>
+              </button>
+            </div>
+            <div class="r-group-title">슬라이드 크기</div>
           </div>
         </div>
 
-        <!-- PPT > SLIDESHOW TAB -->
+        <!-- PPT > TRANSITIONS & SLIDESHOW TAB -->
         <div class="ribbon-panel" data-rpanel="special">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" data-ppt-trans="none" onclick="setSlideTransition('none')">
+                <span class="r-big-icon">⊘</span>
+                <span>없음</span>
+              </button>
+              <button class="r-big-btn" data-ppt-trans="fade" onclick="setSlideTransition('fade')">
+                <span class="r-big-icon">◐</span>
+                <span>페이드</span>
+              </button>
+              <button class="r-big-btn" data-ppt-trans="slide" onclick="setSlideTransition('slide')">
+                <span class="r-big-icon">⇥</span>
+                <span>밀어내기</span>
+              </button>
+              <button class="r-big-btn" data-ppt-trans="zoom" onclick="setSlideTransition('zoom')">
+                <span class="r-big-icon">⊕</span>
+                <span>확대</span>
+              </button>
+              <button class="r-big-btn" onclick="applyTransitionToAll()">
+                <span class="r-big-icon">✦</span>
+                <span>모두 적용</span>
+              </button>
+            </div>
+            <div class="r-group-title">화면 전환 효과</div>
+          </div>
           <div class="r-group">
             <div class="r-controls">
               <button class="r-big-btn" onclick="currentSlideIndex=0; startSlideShow();">
                 <span class="r-big-icon">⏮️</span>
-                <span>처음부터 (F5)</span>
+                <span>처음부터(F5)</span>
               </button>
               <button class="r-big-btn" onclick="startSlideShow()">
                 <span class="r-big-icon">▶️</span>
-                <span>현재 슬라이드부터</span>
+                <span>현재부터</span>
+              </button>
+              <button class="r-big-btn" id="pptHideSlideBtn" onclick="toggleHidePptSlide()">
+                <span class="r-big-icon">🙈</span>
+                <span>슬라이드 숨김</span>
+              </button>
+              <button class="r-big-btn" onclick="togglePptNotesBar()">
+                <span class="r-big-icon">📝</span>
+                <span>발표자 노트</span>
               </button>
             </div>
             <div class="r-group-title">슬라이드 쇼 시작</div>
@@ -1179,7 +1592,10 @@
       </div>
 
       <div class="word-canvas-scroll" id="wordScrollContainer">
-        <div id="wordPageEditor" class="word-a4-page" contenteditable="true" spellcheck="false"></div>
+        <div class="word-pages-stage" id="wordPagesStage">
+          <div id="wordPageEditor" class="word-a4-page" contenteditable="true" spellcheck="false"></div>
+          <div id="wordPageGuides" class="word-page-guides" aria-hidden="true"></div>
+        </div>
       </div>
     </section>
 
@@ -1361,12 +1777,62 @@
     </div>
   </div>
 
+  <!-- Shared Find & Replace Modal (Excel & Word) -->
+  <div id="officeFindReplaceModal" class="backstage-modal hidden" onclick="if(event.target===this) closeFindReplaceModal();">
+    <div class="no-util-dialog">
+      <div class="no-util-header">
+        <h3 id="findReplaceTitle">찾기 및 바꾸기</h3>
+        <button type="button" onclick="closeFindReplaceModal()" aria-label="닫기">×</button>
+      </div>
+      <div class="no-util-body">
+        <div>
+          <label for="findQueryInput">찾을 내용</label>
+          <input type="text" id="findQueryInput" placeholder="검색어를 입력하세요" onkeydown="if(event.key==='Enter') runFindNext();" />
+        </div>
+        <div>
+          <label for="replaceValueInput">바꿀 내용</label>
+          <input type="text" id="replaceValueInput" placeholder="변경할 텍스트 (선택 사항)" />
+        </div>
+        <div id="findReplaceStatus" style="font-size:12px;color:#475569;min-height:16px;"></div>
+        <div class="no-util-actions">
+          <button type="button" class="no-util-btn" onclick="runFindNext()">다음 찾기</button>
+          <button type="button" class="no-util-btn" onclick="runReplaceOne()">바꾸기</button>
+          <button type="button" class="no-util-btn primary" onclick="runReplaceAll()">모두 바꾸기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Excel Chart Modal -->
+  <div id="excelChartModal" class="backstage-modal hidden" onclick="if(event.target===this) closeExcelChartModal();">
+    <div class="no-util-dialog chart-wide">
+      <div class="no-util-header">
+        <h3>Excel 시트 차트 시각화</h3>
+        <button type="button" onclick="closeExcelChartModal()" aria-label="닫기">×</button>
+      </div>
+      <div class="no-util-body">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="no-util-btn" id="xlChartTypeBar" onclick="renderExcelChartModal('bar')">막대 차트</button>
+          <button type="button" class="no-util-btn" id="xlChartTypeLine" onclick="renderExcelChartModal('line')">꺾은선 차트</button>
+          <button type="button" class="no-util-btn" id="xlChartTypePie" onclick="renderExcelChartModal('pie')">원형 차트</button>
+          <span id="excelChartMeta" style="font-size:12px;color:#64748b;margin-left:auto;"></span>
+        </div>
+        <div id="excelChartSvgHost" style="min-height:300px;display:flex;align-items:center;justify-content:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Fullscreen Presentation Modal -->
   <div id="pptPresentationModal" class="presentation-modal hidden">
+    <div id="pptLaserDot" class="ppt-laser-dot"></div>
+    <div id="pptPresNotesHud" class="ppt-pres-notes-hud hidden"></div>
     <div class="presentation-controls">
       <button onclick="stepPresentation(-1)">◀ 이전</button>
       <span id="presentationPageIndicator">1 / 1</span>
+      <span id="presentationTimer" class="pres-timer-pill">00:00</span>
       <button onclick="stepPresentation(1)">다음 ▶</button>
+      <button onclick="togglePresentationNotes()" title="노트 보기 (N)">노트</button>
+      <button onclick="togglePresentationLaser()" title="레이저 포인터 (L)">레이저</button>
       <button onclick="closeSlideShow()" class="close-pres-btn">✕ 종료 (ESC)</button>
     </div>
     <div id="presentationStageHost" class="presentation-stage-host"></div>
@@ -1379,12 +1845,12 @@
   <div id="officeMobileSuiteRoot"></div>
 
   <!-- Main Instant App Script -->
-  <script src="xlsx-style.js?v=20270101v23"></script>
-  <script src="docx-style.js?v=20270101v23"></script>
-  <script src="app.js?v=20270101v23"></script>
-  <script src="draft-planner.js?v=20270101v23"></script>
-  <script src="pdf-studio.js?v=20270101v23"></script>
-  <script src="office-ai.js?v=20270101v23"></script>
+  <script src="xlsx-style.js?v=20270101v24"></script>
+  <script src="docx-style.js?v=20270101v24"></script>
+  <script src="app.js?v=20270101v24"></script>
+  <script src="draft-planner.js?v=20270101v24"></script>
+  <script src="pdf-studio.js?v=20270101v24"></script>
+  <script src="office-ai.js?v=20270101v24"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>

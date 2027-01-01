@@ -1,4 +1,4 @@
-/* NewtOffice PDF Studio (v23) — Viewer, Annotations, Signature, Merge/Split & AI */
+/* NewtOffice PDF Studio (v24) — Continuous Multi-Page Viewer, Annotations, Signature, Merge/Split & AI */
 #view-pdf.office-view {
   background: #e6e8ec;
   flex-direction: column;
@@ -214,6 +214,23 @@
   touch-action: pan-x pan-y;
 }
 
+.pdf-pages-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: max-content;
+  min-width: 100%;
+  margin: 0 auto;
+}
+
+.pdf-page-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 .pdf-page-host {
   position: relative;
   margin: 0 auto;
@@ -221,13 +238,26 @@
   box-shadow: 0 6px 22px rgba(15, 23, 42, 0.14);
   border-radius: 4px;
   user-select: none;
+  flex-shrink: 0;
 }
 
+.pdf-page-host canvas.pdf-page-canvas,
 .pdf-page-host canvas#pdfMainCanvas {
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 4px;
+}
+
+.pdf-page-footer-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid #d7dce3;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Interactive Annotation Layer */

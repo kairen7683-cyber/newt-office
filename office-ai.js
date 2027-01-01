@@ -607,6 +607,11 @@
     alignJustify: ['M3 6h18', 'M3 12h18', 'M3 18h18'],
     printer: ['M6 9V2h12v7', 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2', 'M6 14h12v8H6z'],
     copyPlus: ['M8 8h12v12H8z', 'M4 16V4h12', 'M14 11v6', 'M11 14h6'],
+    circle: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'],
+    arrowRight: ['M5 12h14', 'M13 6l6 6-6 6'],
+    arrowDown: ['M12 5v14', 'M5 12l7 7 7-7'],
+    barChart: ['M4 20h16', 'M7 16v-6', 'M12 16V6', 'M17 16v-9'],
+    pageBreak: ['M4 12h4', 'M10 12h4', 'M16 12h4', 'M6 4h12v4H6z', 'M6 16h12v4H6z'],
   };
 
   function svgIcon(name, size = 18, strokeWidth = 1.85) {
@@ -2518,6 +2523,7 @@
           makeFmtBtn('image', '이미지', () => { closeModal(); insertWordImage(); }),
           makeFmtBtn('box', '강조 박스', () => { closeModal(); insertWordCalloutBox(); }),
           makeFmtBtn('minus', '구분선', () => { closeModal(); insertWordHR(); }),
+          makeFmtBtn('pageBreak', '페이지 나누기', () => { closeModal(); insertWordPageBreak(); }),
           makeFmtBtn(null, '보통 여백', () => setWordPageMargin('normal')),
           makeFmtBtn(null, '좁은 여백', () => setWordPageMargin('narrow')),
           makeFmtBtn(null, '세로 용지', () => setWordPageOrientation('portrait')),
@@ -2579,41 +2585,77 @@
     if (activeMode === 'ppt') {
       if (titleEl) titleEl.textContent = 'PowerPoint 슬라이드 도구';
       body.appendChild(el('div', {}, [
-        el('div', { className: 'fmt-section-title', textContent: '슬라이드 관리' }),
+        el('div', { className: 'fmt-section-title', textContent: '실행 취소 · 슬라이드 관리' }),
         el('div', { className: 'fmt-grid' }, [
-          makeFmtBtn('plus', '새 슬라이드', () => { addPptSlide(); fitMobilePptStage(); closeModal(); }),
+          makeFmtBtn('undo', '취소', () => { if (typeof undoPpt === 'function') undoPpt(); }),
+          makeFmtBtn('redo', '다시', () => { if (typeof redoPpt === 'function') redoPpt(); }),
+          makeFmtBtn('plus', '새 슬라이드', () => { addPptSlide('titleContent'); fitMobilePptStage(); closeModal(); }),
           makeFmtBtn('copyPlus', '슬라이드 복제', () => { duplicatePptSlide(); fitMobilePptStage(); closeModal(); }),
-          makeFmtBtn('trash', '삭제', () => { deletePptSlide(); fitMobilePptStage(); closeModal(); }),
+          makeFmtBtn('arrowUp', '위로 이동', () => { if (typeof movePptSlide === 'function') movePptSlide(-1); fitMobilePptStage(); }),
+          makeFmtBtn('arrowDown', '아래로 이동', () => { if (typeof movePptSlide === 'function') movePptSlide(1); fitMobilePptStage(); }),
+          makeFmtBtn('trash', '슬라이드 삭제', () => { deletePptSlide(); fitMobilePptStage(); closeModal(); }),
           makeFmtBtn('play', '발표 시작', () => { closeModal(); startSlideShow(); }),
         ]),
       ]));
       body.appendChild(el('div', {}, [
-        el('div', { className: 'fmt-section-title', textContent: '개체 삽입' }),
-        el('div', { className: 'fmt-grid' }, [
-          makeFmtBtn('type', '텍스트', () => { addPptElement('text'); closeModal(); }),
-          makeFmtBtn('box', '도형 박스', () => { addPptElement('box'); closeModal(); }),
-          makeFmtBtn('grid', '표 삽입', () => { addPptElement('table'); closeModal(); }),
-          makeFmtBtn('image', '이미지', () => { closeModal(); triggerPptImageUpload(); }),
+        el('div', { className: 'fmt-section-title', textContent: '슬라이드 레이아웃' }),
+        el('div', { className: 'fmt-grid fmt-grid-3' }, [
+          makeFmtBtn(null, '제목 슬라이드', () => { if (typeof applyPptSlideLayout === 'function') applyPptSlideLayout('title'); closeModal(); }),
+          makeFmtBtn(null, '제목+내용', () => { if (typeof applyPptSlideLayout === 'function') applyPptSlideLayout('titleContent'); closeModal(); }),
+          makeFmtBtn(null, '2단 비교', () => { if (typeof applyPptSlideLayout === 'function') applyPptSlideLayout('twoCol'); closeModal(); }),
+          makeFmtBtn(null, '캡션 포함', () => { if (typeof applyPptSlideLayout === 'function') applyPptSlideLayout('caption'); closeModal(); }),
+          makeFmtBtn(null, '빈 화면', () => { if (typeof applyPptSlideLayout === 'function') applyPptSlideLayout('blank'); closeModal(); }),
+          makeFmtBtn(null, '슬라이드 숨김', () => { if (typeof toggleHidePptSlide === 'function') toggleHidePptSlide(); }),
         ]),
       ]));
       body.appendChild(el('div', {}, [
-        el('div', { className: 'fmt-section-title', textContent: '선택 개체 편집' }),
+        el('div', { className: 'fmt-section-title', textContent: '개체 · 도형 · 차트 삽입' }),
+        el('div', { className: 'fmt-grid' }, [
+          makeFmtBtn('type', '텍스트', () => { addPptElement('text'); closeModal(); }),
+          makeFmtBtn('box', '사각형', () => { addPptElement('box'); closeModal(); }),
+          makeFmtBtn('box', '둥근 사각', () => { addPptElement('roundRect'); closeModal(); }),
+          makeFmtBtn('circle', '원 / 타원', () => { addPptElement('circle'); closeModal(); }),
+          makeFmtBtn('arrowRight', '화살표', () => { addPptElement('arrow'); closeModal(); }),
+          makeFmtBtn('minus', '직선', () => { addPptElement('line'); closeModal(); }),
+          makeFmtBtn('grid', '표 삽입', () => { addPptElement('table'); closeModal(); }),
+          makeFmtBtn('barChart', '막대 차트', () => { addPptElement('chart'); closeModal(); }),
+          makeFmtBtn('image', '이미지', () => { closeModal(); triggerPptImageUpload(); }),
+          makeFmtBtn('fileText', '말풍선', () => { addPptElement('callout'); closeModal(); }),
+        ]),
+      ]));
+      body.appendChild(el('div', {}, [
+        el('div', { className: 'fmt-section-title', textContent: '선택 개체 편집 · 순서 · 전환' }),
         el('div', { className: 'fmt-grid' }, [
           makeFmtBtn('bold', '굵게', () => toggleSelectedPptBold()),
+          makeFmtBtn('italic', '기울임', () => { if (typeof toggleSelectedPptProp === 'function') toggleSelectedPptProp('italic'); }),
+          makeFmtBtn('underline', '밑줄', () => { if (typeof toggleSelectedPptProp === 'function') toggleSelectedPptProp('underline'); }),
+          makeFmtBtn('strike', '취소선', () => { if (typeof toggleSelectedPptProp === 'function') toggleSelectedPptProp('strike'); }),
           makeFmtBtn(null, '글자 +4', () => nudgeSelectedPptFontSize(4)),
           makeFmtBtn(null, '글자 -4', () => nudgeSelectedPptFontSize(-4)),
-          makeFmtBtn('trash', '개체 삭제', () => { deleteSelectedPptElement(); closeModal(); }),
+          makeFmtBtn('listBullet', '글머리', () => { if (typeof togglePptBullets === 'function') togglePptBullets(); }),
+          makeFmtBtn('copy', '개체 복제', () => { if (typeof duplicateSelectedPptElement === 'function') duplicateSelectedPptElement(); }),
           makeFmtBtn('alignLeft', '왼쪽', () => updateSelectedPptProp('align', 'left')),
           makeFmtBtn('alignCenter', '가운데', () => updateSelectedPptProp('align', 'center')),
           makeFmtBtn('alignRight', '오른쪽', () => updateSelectedPptProp('align', 'right')),
-          makeFmtBtn('play', '첫장 발표', () => { closeModal(); if (typeof currentSlideIndex !== 'undefined') currentSlideIndex = 0; startSlideShow(); }),
+          makeFmtBtn('trash', '개체 삭제', () => { deleteSelectedPptElement(); closeModal(); }),
+          makeFmtBtn('arrowUp', '맨 앞으로', () => { if (typeof reorderSelectedPptElement === 'function') reorderSelectedPptElement('front'); }),
+          makeFmtBtn('arrowDown', '맨 뒤로', () => { if (typeof reorderSelectedPptElement === 'function') reorderSelectedPptElement('back'); }),
+          makeFmtBtn(null, '가로 중앙', () => { if (typeof alignSelectedPptElement === 'function') alignSelectedPptElement('center'); }),
+          makeFmtBtn(null, '세로 중앙', () => { if (typeof alignSelectedPptElement === 'function') alignSelectedPptElement('middle'); }),
+        ]),
+        el('div', { className: 'fmt-section-title', style: 'margin-top:10px;', textContent: '화면 전환 효과' }),
+        el('div', { className: 'fmt-grid' }, [
+          makeFmtBtn(null, '없음', () => { if (typeof setSlideTransition === 'function') setSlideTransition('none'); }),
+          makeFmtBtn(null, '페이드', () => { if (typeof setSlideTransition === 'function') setSlideTransition('fade'); }),
+          makeFmtBtn(null, '밀어내기', () => { if (typeof setSlideTransition === 'function') setSlideTransition('slide'); }),
+          makeFmtBtn(null, '확대', () => { if (typeof setSlideTransition === 'function') setSlideTransition('zoom'); }),
         ]),
       ]));
       body.appendChild(el('div', {}, [
         el('div', { className: 'fmt-section-title', textContent: '색상 · 슬라이드 배경' }),
         makeSwatchRow('글자', ['#18201c', '#ffffff', '#b7472a', '#2b579a', '#1e6b40', '#d97706', '#6d28d9'], (c) => updateSelectedPptProp('color', c), 'PPT 글자색'),
         makeSwatchRow('채움', ['transparent', '#ffffff', '#0f172a', '#b7472a', '#2b579a', '#fef3c7', '#e8f3ec'], (c) => updateSelectedPptProp('bg', c), 'PPT 채움색'),
-        makeSwatchRow('배경', ['#ffffff', '#f8fafc', '#0f172a', '#eff6ff', '#ecfdf5', '#fef2f2'], (c) => changeSlideBackground(c), '슬라이드 배경'),
+        makeSwatchRow('배경', ['#ffffff', '#f8fafc', '#0f172a', '#eff6ff', '#ecfdf5', '#fef2f2', '#f3e8ff', '#fef3c7'], (c) => changeSlideBackground(c), '슬라이드 배경'),
       ]));
       body.appendChild(el('div', {}, [
         el('div', { className: 'fmt-section-title', textContent: '파일 · 프레젠테이션 양식' }),
@@ -2774,6 +2816,7 @@
         requestAnimationFrame(() => fitMobilePptStage());
         setTimeout(fitMobilePptStage, 120);
       }
+      requestAnimationFrame(() => OfficePinchZoom.attach());
       syncViewportMetrics();
     });
 
@@ -2795,7 +2838,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v23';
+        const key = 'newtoffice_sw_reloaded_v24';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
@@ -2877,7 +2920,7 @@
       if (typeof setWorkspaceZoom === 'function') {
         setWorkspaceZoom(clamped);
       }
-      if (container.id === 'excelGridWrapper' || container.id === 'wordScrollContainer') {
+      if (container.id === 'excelGridWrapper' || container.id === 'wordScrollContainer' || container.id === 'pdfCanvasScroll') {
         const s = clamped / 100;
         container.scrollLeft = Math.max(0, anchorX * s - midX);
         container.scrollTop = Math.max(0, anchorY * s - midY);
@@ -2954,9 +2997,9 @@
       container.addEventListener('touchend', finishPinch, { passive: true });
       container.addEventListener('touchcancel', finishPinch, { passive: true });
 
-      // Trackpad pinch (Ctrl + wheel) on desktop browsers
+      // Trackpad pinch & Ctrl/Meta + mouse wheel zoom on desktop browsers
       container.addEventListener('wheel', (e) => {
-        if (!e.ctrlKey) return;
+        if (!e.ctrlKey && !e.metaKey) return;
         e.preventDefault();
         const rect = container.getBoundingClientRect();
         const curZoom = typeof workspaceZoom === 'number' ? workspaceZoom : 100;
@@ -2965,7 +3008,13 @@
         const s = curZoom / 100;
         const anchorX = (container.scrollLeft + midX) / s;
         const anchorY = (container.scrollTop + midY) / s;
-        const nextZoom = curZoom - e.deltaY * 0.6;
+        let nextZoom;
+        if (Math.abs(e.deltaY) >= 40) {
+          nextZoom = curZoom + (e.deltaY < 0 ? 10 : -10);
+        } else {
+          const delta = Math.max(-15, Math.min(15, -e.deltaY * 0.5));
+          nextZoom = curZoom + delta;
+        }
         this._applyZoomAnchored(container, nextZoom, midX, midY, anchorX, anchorY);
       }, { passive: false });
     },
@@ -2975,6 +3024,8 @@
       this._bindContainer(document.getElementById('excelGridWrapper'));
       this._bindContainer(document.getElementById('wordScrollContainer'));
       this._bindContainer(document.querySelector('.ppt-center-column'));
+      this._bindContainer(document.getElementById('pdfCanvasScroll'));
+      this._bindContainer(document.getElementById('draftRightScroll'));
     },
   };
   window.OfficePinchZoom = OfficePinchZoom;

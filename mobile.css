@@ -1640,6 +1640,9 @@ body:not(.theme-excel) .office-ai-dock {
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
+  .word-pages-stage {
+    width: 100%;
+  }
   .word-a4-page {
     width: 100%;
     max-width: 100%;
@@ -1724,6 +1727,7 @@ body:not(.theme-excel) .office-ai-dock {
 /* ==================== PINCH-TO-ZOOM CANVAS & FLOATING HUD ==================== */
 #excelGridWrapper,
 #wordScrollContainer,
+#pdfCanvasScroll,
 #draftRightScroll,
 .ppt-center-column {
   touch-action: pan-x pan-y;
