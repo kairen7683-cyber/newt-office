@@ -16,8 +16,108 @@
     return `--ns-bg:${theme.bg};--ns-surface:${theme.surface};--ns-primary:${theme.primary};--ns-accent:${theme.accent};--ns-accent-soft:${theme.accentSoft};--ns-text:${theme.text};--ns-muted:${theme.muted};--ns-border:${theme.border};--ns-inv-bg:${theme.invBg};--ns-inv-surface:${theme.invSurface};--ns-inv-text:${theme.invText};--ns-inv-muted:${theme.invMuted};`;
   }
 
+  let _curRenderSlide = null;
+
+  function buildElStyleCss(st) {
+    if (!st || typeof st !== 'object') return '';
+    const parts = [];
+    if (st.fontFamily) parts.push(`font-family:${st.fontFamily}`);
+    if (typeof st.fontSize === 'number' && st.fontSize > 0) parts.push(`font-size:${st.fontSize}px`);
+    if (st.color) parts.push(`color:${st.color}`);
+    if (st.bg) {
+      parts.push(`background:${st.bg}`);
+      if (st.bg !== 'transparent') parts.push('border-radius:6px;padding:2px 6px');
+    }
+    if (st.bold === true) parts.push('font-weight:800');
+    else if (st.bold === false) parts.push('font-weight:400');
+    if (st.italic === true) parts.push('font-style:italic');
+    else if (st.italic === false) parts.push('font-style:normal');
+    const decos = [];
+    if (st.underline) decos.push('underline');
+    if (st.strike) decos.push('line-through');
+    if (decos.length) parts.push(`text-decoration:${decos.join(' ')}`);
+    if (st.align) parts.push(`text-align:${st.align}`);
+    const dx = Number(st.dx) || 0;
+    const dy = Number(st.dy) || 0;
+    if (dx || dy) parts.push(`transform:translate(${dx}px,${dy}px)`);
+    return parts.join(';');
+  }
+
   function bindAttr(path, editable) {
-    return editable ? ` contenteditable="true" spellcheck="false" data-bind="${esc(path)}"` : '';
+    const stCss = _curRenderSlide?.elStyles?.[path] ? buildElStyleCss(_curRenderSlide.elStyles[path]) : '';
+    const stylePart = stCss ? ` style="${esc(stCss)}"` : '';
+    return editable ? ` contenteditable="true" spellcheck="false" data-bind="${esc(path)}"${stylePart}` : stylePart;
+  }
+
+  function freeArrowSvg(item) {
+    const fill = item.bg && item.bg !== 'transparent' ? item.bg : '#4f46e5';
+    const stroke = item.borderWidth && item.borderColor ? item.borderColor : 'none';
+    const sw = item.borderWidth || 0;
+    return `<svg viewBox="0 0 100 60" preserveAspectRatio="none" class="ns-free-arrow-svg"><polygon points="0,18 65,18 65,4 100,30 65,56 65,42 0,42" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${sw}"/></svg>`;
+  }
+
+  function renderFreeItemsHtml(slide, theme, editable, selectedFreeId) {
+    const items = Array.isArray(slide.freeItems) ? slide.freeItems : [];
+    if (!items.length) return '';
+    const C = root.NewtHtmlSlidesCatalog;
+    const handlesHtml = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+      .map((d) => `<div class="ns-rh" data-dir="${d}"></div>`)
+      .join('') + '<div class="ns-rot-handle" title="드래그하여 회전"></div>';
+
+    const inner = items.map((it, idx) => {
+      const isSel = editable && it.id === selectedFreeId;
+      const isLineOrArrow = it.type === 'line' || it.type === 'arrow';
+      const decos = [];
+      if (it.underline) decos.push('underline');
+      if (it.strike) decos.push('line-through');
+      const baseStyle = [
+        `left:${Math.round(it.x || 0)}px`,
+        `top:${Math.round(it.y || 0)}px`,
+        `width:${Math.round(it.w || 220)}px`,
+        `height:${Math.round(it.h || 80)}px`,
+        `z-index:${20 + idx}`,
+        `opacity:${typeof it.opacity === 'number' ? it.opacity : 1}`,
+        it.rotate ? `transform:rotate(${it.rotate}deg)` : '',
+        !isLineOrArrow ? `background:${it.bg || 'transparent'}` : 'background:transparent',
+        `color:${it.color || (slide.variant === 'inverted' ? theme.invText : theme.text)}`,
+        `font-family:${it.fontFamily || "'Pretendard','Malgun Gothic',sans-serif"}`,
+        `font-size:${it.fontSize || 20}px`,
+        `font-weight:${it.bold ? '800' : '400'}`,
+        `font-style:${it.italic ? 'italic' : 'normal'}`,
+        decos.length ? `text-decoration:${decos.join(' ')}` : '',
+        `text-align:${it.align || 'left'}`,
+        (!isLineOrArrow && it.borderWidth && it.borderWidth > 0) ? `border:${it.borderWidth}px solid ${it.borderColor || '#64748b'}` : '',
+        it.type === 'circle' ? 'border-radius:50%' : (typeof it.borderRadius === 'number' ? `border-radius:${it.borderRadius}px` : ''),
+      ].filter(Boolean).join(';');
+
+      const vJustify = it.valign === 'middle' ? 'center' : (it.valign === 'bottom' ? 'flex-end' : 'flex-start');
+      let body = '';
+      if (it.type === 'arrow') {
+        body = `${freeArrowSvg(it)}<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="position:relative;z-index:2;justify-content:center;text-align:${esc(it.align || 'center')};">${esc(it.text || '')}</div>`;
+      } else if (it.type === 'line') {
+        body = `<div class="ns-free-line-bar" style="height:${Math.max(2, it.borderWidth || 3)}px;background:${esc(it.borderColor || it.color || theme.accent || '#334155')};"></div>`;
+      } else if (it.type === 'chart') {
+        const fakeSlide = {
+          chartType: it.chartType || 'bar',
+          labels: it.labels || ['1Q', '2Q', '3Q', '4Q'],
+          values: it.values || [30, 55, 42, 78],
+          unit: it.unit || '',
+          variant: slide.variant,
+        };
+        const svg = C ? C.renderChartSvg(fakeSlide, theme) : '';
+        body = `<div class="ns-free-chart-wrap"><div class="ns-free-chart-title"${editable ? ` contenteditable="true" spellcheck="false" data-free-chart-title="${esc(it.id)}"` : ''}>${esc(it.chartTitle || '그래프')}</div><div class="ns-free-chart-svg">${svg}</div></div>`;
+      } else if (it.type === 'image') {
+        body = it.imageUrl
+          ? `<img src="${esc(it.imageUrl)}" alt="이미지" style="width:100%;height:100%;object-fit:${esc(it.fit || 'contain')};display:block;pointer-events:none;"/>`
+          : `<div class="ns-img-placeholder" style="width:100%;height:100%;justify-content:center;">이미지 없음</div>`;
+      } else {
+        body = `<div class="ns-free-text"${editable ? ` contenteditable="true" spellcheck="false" data-free-text="${esc(it.id)}"` : ''} style="justify-content:${vJustify};">${esc(it.text || '')}</div>`;
+      }
+
+      return `<div class="ns-free-item ns-free-${esc(it.type)}${isSel ? ' selected' : ''}" data-free-id="${esc(it.id)}" style="${esc(baseStyle)}">${body}${isSel ? handlesHtml : ''}</div>`;
+    }).join('');
+
+    return `<div class="ns-free-layer">${inner}</div>`;
   }
 
   function headerHtml(slide, editable) {
@@ -309,19 +409,259 @@
       </div>`;
     }
 
+    /* ==================== 14 NEW STYLE-AGNOSTIC LAYOUT RENDERERS ==================== */
+    if (t === 'blank') {
+      return editable
+        ? `<div class="ns-blank-hint">빈 캔버스 — 상단 리본에서 텍스트 상자, 도형, 그래프, 이미지를 자유롭게 추가해 배치하세요.</div>`
+        : '';
+    }
+
+    if (t === 'title_body') {
+      return `${headerHtml(slide, editable)}
+        <div class="ns-card ns-title-body-card">
+          <div class="ns-body-text"${bindAttr('body', editable)}>${esc(slide.body || '')}</div>
+        </div>`;
+    }
+
+    if (t === 'two_col_text') {
+      return `${headerHtml(slide, editable)}
+        <div class="ns-two-col">
+          <div class="ns-card ns-edit-col">
+            <h3 class="ns-comp-title"${bindAttr('leftHeading', editable)}>${esc(slide.leftHeading || '')}</h3>
+            <div class="ns-body-text"${bindAttr('leftBody', editable)}>${esc(slide.leftBody || '')}</div>
+          </div>
+          <div class="ns-card ns-edit-col">
+            <h3 class="ns-comp-title"${bindAttr('rightHeading', editable)}>${esc(slide.rightHeading || '')}</h3>
+            <div class="ns-body-text"${bindAttr('rightBody', editable)}>${esc(slide.rightBody || '')}</div>
+          </div>
+        </div>`;
+    }
+
+    if (t === 'big_number') {
+      const subs = Array.isArray(slide.subStats) ? slide.subStats : [];
+      return `
+        <div class="ns-bignum-wrap">
+          <div class="ns-bignum-main">
+            <div class="ns-kicker"${bindAttr('kicker', editable)}>${esc(slide.kicker || 'KEY STAT')}</div>
+            <div class="ns-bignum-val"${bindAttr('bigValue', editable)}>${esc(slide.bigValue || '98%')}</div>
+            <div class="ns-bignum-lbl"${bindAttr('bigLabel', editable)}>${esc(slide.bigLabel || '')}</div>
+            <p class="ns-bignum-head"${bindAttr('headline', editable)}>${esc(slide.headline || '')}</p>
+          </div>
+          <div class="ns-bignum-side">
+            ${subs.map((ss, i) => `
+              <div class="ns-card ns-bignum-subcard">
+                <div class="ns-bignum-subval"${bindAttr(`subStats.${i}.value`, editable)}>${esc(ss.value || '')}</div>
+                <div class="ns-card-body"${bindAttr(`subStats.${i}.label`, editable)}>${esc(ss.label || '')}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>`;
+    }
+
+    if (t === 'dual_chart') {
+      const lc = slide.leftChart || { chartType: 'bar', chartTitle: '좌측 그래프', labels: ['1Q', '2Q', '3Q'], values: [30, 55, 70], unit: '' };
+      const rc = slide.rightChart || { chartType: 'donut', chartTitle: '우측 그래프', labels: ['A', 'B', 'C'], values: [50, 30, 20], unit: '%' };
+      const lSvg = C ? C.renderChartSvg({ ...lc, variant: slide.variant }, theme) : '';
+      const rSvg = C ? C.renderChartSvg({ ...rc, variant: slide.variant }, theme) : '';
+      return `${headerHtml(slide, editable)}
+        <div class="ns-dual-chart-grid">
+          <div class="ns-chart-box">
+            <div class="ns-chart-title"${bindAttr('leftChart.chartTitle', editable)}>${esc(lc.chartTitle || '좌측 그래프')}</div>
+            <div class="ns-chart-canvas">${lSvg}</div>
+          </div>
+          <div class="ns-chart-box">
+            <div class="ns-chart-title"${bindAttr('rightChart.chartTitle', editable)}>${esc(rc.chartTitle || '우측 그래프')}</div>
+            <div class="ns-chart-canvas">${rSvg}</div>
+          </div>
+        </div>`;
+    }
+
+    if (t === 'funnel') {
+      const stages = Array.isArray(slide.stages) ? slide.stages : [];
+      const pal = theme.chartPalette || ['#1e3a5f', '#2563eb', '#0ea5e9', '#64748b'];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-funnel-list">
+          ${stages.map((st, i) => {
+            const pct = Math.max(20, Math.min(100, Number(st.pct) || (100 - i * 20)));
+            const col = pal[i % pal.length];
+            return `<div class="ns-funnel-row">
+              <div class="ns-funnel-bar" style="width:${pct}%;background:${esc(col)};">
+                <span class="ns-funnel-lbl"${bindAttr(`stages.${i}.label`, editable)}>${esc(st.label || '')}</span>
+                <strong class="ns-funnel-val"${bindAttr(`stages.${i}.value`, editable)}>${esc(st.value || '')}</strong>
+              </div>
+              <div class="ns-funnel-note"${bindAttr(`stages.${i}.note`, editable)}>${esc(st.note || '')}</div>
+            </div>`;
+          }).join('')}
+        </div>`;
+    }
+
+    if (t === 'bento') {
+      const h = slide.heroCard || {};
+      const sl = slide.smallLeft || {};
+      const sr = slide.smallRight || {};
+      const wd = slide.wideCard || {};
+      return `${headerHtml(slide, editable)}
+        <div class="ns-bento-grid">
+          <div class="ns-bento-hero">
+            <span class="ns-pill-badge sm"${bindAttr('heroCard.badge', editable)}>${esc(h.badge || 'FOCUS')}</span>
+            <div class="ns-bento-stat"${bindAttr('heroCard.stat', editable)}>${esc(h.stat || '')}</div>
+            <div class="ns-bento-htitle"${bindAttr('heroCard.title', editable)}>${esc(h.title || '')}</div>
+            <div class="ns-bento-hbody"${bindAttr('heroCard.body', editable)}>${esc(h.body || '')}</div>
+          </div>
+          <div class="ns-bento-right">
+            <div class="ns-bento-small-row">
+              <div class="ns-card ns-bento-sm">
+                <div class="ns-kpi-value sm"${bindAttr('smallLeft.value', editable)}>${esc(sl.value || '')}</div>
+                <div class="ns-card-body"${bindAttr('smallLeft.label', editable)}>${esc(sl.label || '')}</div>
+              </div>
+              <div class="ns-card ns-bento-sm">
+                <div class="ns-kpi-value sm"${bindAttr('smallRight.value', editable)}>${esc(sr.value || '')}</div>
+                <div class="ns-card-body"${bindAttr('smallRight.label', editable)}>${esc(sr.label || '')}</div>
+              </div>
+            </div>
+            <div class="ns-card ns-bento-wide">
+              <div class="ns-card-title lg"${bindAttr('wideCard.title', editable)}>${esc(wd.title || '')}</div>
+              <div class="ns-card-body"${bindAttr('wideCard.body', editable)}>${esc(wd.body || '')}</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (t === 'four_col') {
+      const cards = Array.isArray(slide.cards) ? slide.cards : [];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-grid-4">
+          ${cards.map((c, i) => `
+            <div class="ns-card ns-four-card">
+              <div class="ns-num-badge"${bindAttr(`cards.${i}.badge`, editable)}>${esc(c.badge || String(i + 1).padStart(2, '0'))}</div>
+              <div class="ns-card-title"${bindAttr(`cards.${i}.title`, editable)}>${esc(c.title || '')}</div>
+              <div class="ns-card-body"${bindAttr(`cards.${i}.body`, editable)}>${esc(c.body || '')}</div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    if (t === 'pros_cons') {
+      const pros = Array.isArray(slide.prosItems) ? slide.prosItems : [];
+      const cons = Array.isArray(slide.consItems) ? slide.consItems : [];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-two-col">
+          <div class="ns-comp-card ns-pros-card">
+            <h3 class="ns-comp-title" style="color:#059669;"${bindAttr('prosTitle', editable)}>${esc(slide.prosTitle || 'PROS')}</h3>
+            <ul class="ns-bullet-list">${pros.map((it, i) => `<li${bindAttr(`prosItems.${i}`, editable)}>${esc(it)}</li>`).join('')}</ul>
+          </div>
+          <div class="ns-comp-card ns-cons-card">
+            <h3 class="ns-comp-title" style="color:#dc2626;"${bindAttr('consTitle', editable)}>${esc(slide.consTitle || 'CONS')}</h3>
+            <ul class="ns-bullet-list">${cons.map((it, i) => `<li${bindAttr(`consItems.${i}`, editable)}>${esc(it)}</li>`).join('')}</ul>
+          </div>
+        </div>
+        ${slide.verdict !== undefined ? `<div class="ns-insight-bar"${bindAttr('verdict', editable)}>${esc(slide.verdict || '')}</div>` : ''}`;
+    }
+
+    if (t === 'pricing') {
+      const plans = Array.isArray(slide.plans) ? slide.plans : [];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-grid-3">
+          ${plans.map((pl, i) => `
+            <div class="ns-card ns-price-card${pl.recommended ? ' rec' : ''}">
+              ${pl.badge ? `<span class="ns-price-badge"${bindAttr(`plans.${i}.badge`, editable)}>${esc(pl.badge)}</span>` : ''}
+              <div class="ns-card-title"${bindAttr(`plans.${i}.name`, editable)}>${esc(pl.name || '')}</div>
+              <div class="ns-price-val"${bindAttr(`plans.${i}.price`, editable)}>${esc(pl.price || '')}</div>
+              <div class="ns-card-body" style="margin-bottom:8px;"${bindAttr(`plans.${i}.desc`, editable)}>${esc(pl.desc || '')}</div>
+              <ul class="ns-bullet-list compact">${(pl.features || []).map((f, fi) => `<li${bindAttr(`plans.${i}.features.${fi}`, editable)}>${esc(f)}</li>`).join('')}</ul>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    if (t === 'hero_image') {
+      return `
+        <div class="ns-hero-img-wrap">
+          <div class="ns-img-frame ns-hero-frame${editable ? ' editable' : ''}" ${editable ? 'data-upload-img="1"' : ''}>
+            ${slide.imageUrl
+              ? `<img src="${esc(slide.imageUrl)}" alt="와이드 이미지"/>`
+              : `<div class="ns-img-placeholder"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>${editable ? '클릭해 와이드 이미지를 업로드하세요' : '와이드 이미지'}</span></div>`}
+          </div>
+          <div class="ns-hero-meta">
+            <div class="ns-kicker"${bindAttr('kicker', editable)}>${esc(slide.kicker || '')}</div>
+            <h1 class="ns-title" style="font-size:32px;"${bindAttr('title', editable)}>${esc(slide.title || '')}</h1>
+            <p class="ns-subtitle"${bindAttr('subtitle', editable)}>${esc(slide.subtitle || '')}</p>
+          </div>
+        </div>`;
+    }
+
+    if (t === 'photo_grid') {
+      const photos = Array.isArray(slide.photos) ? slide.photos : [];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-grid-3">
+          ${photos.map((ph, i) => `
+            <div class="ns-photo-card">
+              <div class="ns-img-frame ns-photo-frame${editable ? ' editable' : ''}" ${editable ? `data-upload-slot="${i}"` : ''}>
+                ${ph.imageUrl
+                  ? `<img src="${esc(ph.imageUrl)}" alt="${esc(ph.title || '')}"/>`
+                  : `<div class="ns-img-placeholder"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>${editable ? '클릭해 업로드' : '사진'}</span></div>`}
+              </div>
+              <div class="ns-card-title"${bindAttr(`photos.${i}.title`, editable)}>${esc(ph.title || '')}</div>
+              <div class="ns-card-body"${bindAttr(`photos.${i}.caption`, editable)}>${esc(ph.caption || '')}</div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    if (t === 'team') {
+      const members = Array.isArray(slide.members) ? slide.members : [];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-grid-3">
+          ${members.map((m, i) => `
+            <div class="ns-card ns-team-card">
+              <div class="ns-avatar-circle"${bindAttr(`members.${i}.initials`, editable)}>${esc(m.initials || 'TM')}</div>
+              <div class="ns-card-title lg"${bindAttr(`members.${i}.name`, editable)}>${esc(m.name || '')}</div>
+              <div class="ns-team-role"${bindAttr(`members.${i}.role`, editable)}>${esc(m.role || '')}</div>
+              <div class="ns-card-body" style="text-align:center;"${bindAttr(`members.${i}.bio`, editable)}>${esc(m.bio || '')}</div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    if (t === 'faq') {
+      const qas = Array.isArray(slide.qas) ? slide.qas : [];
+      return `${headerHtml(slide, editable)}
+        <div class="ns-faq-list">
+          ${qas.map((qa, i) => `
+            <div class="ns-faq-item">
+              <div class="ns-faq-q">
+                <span class="ns-q-badge">Q</span>
+                <span${bindAttr(`qas.${i}.q`, editable)}>${esc(qa.q || '')}</span>
+              </div>
+              <div class="ns-faq-a"${bindAttr(`qas.${i}.a`, editable)}>${esc(qa.a || '')}</div>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
     return headerHtml(slide, editable);
   }
 
-  function renderSlideHtml(slide, deckMeta, idx, total, editable = false) {
+  function renderSlideHtml(slide, deckMeta, idx, total, editable = false, selectedFreeId = null) {
     const C = root.NewtHtmlSlidesCatalog;
     const theme = (C && C.THEMES[deckMeta?.theme]) || (C && C.THEMES.navy) || {};
     const isInv = slide.variant === 'inverted';
-    const isFullHero = ['cover', 'section', 'closing', 'quote'].includes(slide.type);
+    const isFullHero = ['cover', 'section', 'closing', 'quote', 'blank', 'big_number'].includes(slide.type);
     const showFoot = !isFullHero && (deckMeta?.showNumbers !== false || deckMeta?.footer);
     const cls = `ns-slide ns-type-${esc(slide.type || 'three_col')}${isInv ? ' ns-inverted' : ''}`;
+    const customBgCss = slide.customBg ? `background:${esc(slide.customBg)};` : '';
+    _curRenderSlide = slide;
+    let innerHtml = '';
+    try {
+      innerHtml = renderSlideInner(slide, theme, editable);
+    } finally {
+      _curRenderSlide = null;
+    }
+    const freeHtml = renderFreeItemsHtml(slide, theme, editable, selectedFreeId);
     return `
-      <section class="${cls}" style="${themeVarsStyle(theme)}" data-slide-index="${idx}">
-        <div class="ns-slide-content">${renderSlideInner(slide, theme, editable)}</div>
+      <section class="${cls}" style="${themeVarsStyle(theme)}${customBgCss}" data-slide-index="${idx}">
+        <div class="ns-slide-content">${innerHtml}</div>
+        ${freeHtml}
         ${showFoot ? `<div class="ns-footer"><span>${esc(deckMeta?.footer || '')}</span><span>${deckMeta?.showNumbers !== false ? `${idx + 1} / ${total}` : ''}</span></div>` : ''}
       </section>
     `;
@@ -451,6 +791,84 @@
 .ns-img-frame img{width:100%;height:100%;object-fit:cover;display:block;}
 .ns-img-placeholder{display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--ns-muted);font-size:15px;font-weight:600;padding:24px;text-align:center;}
 .ns-img-caption{font-size:14px;color:var(--ns-muted);text-align:center;}
+.ns-free-layer{position:absolute;inset:0;pointer-events:none;z-index:20;}
+.ns-free-item{position:absolute;box-sizing:border-box;pointer-events:auto;cursor:move;transform-origin:center center;display:flex;align-items:center;justify-content:center;padding:8px 12px;}
+.ns-free-item.ns-free-line,.ns-free-item.ns-free-arrow,.ns-free-item.ns-free-image{padding:0;}
+.ns-free-item.ns-free-chart{padding:12px 14px;flex-direction:column;align-items:stretch;justify-content:flex-start;}
+.ns-free-item.selected{outline:2px solid #4f46e5;outline-offset:1px;}
+.ns-free-text{width:100%;height:100%;display:flex;flex-direction:column;white-space:pre-wrap;word-break:keep-all;overflow-wrap:break-word;outline:none;line-height:1.35;user-select:text;cursor:text;}
+.ns-free-arrow-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.ns-free-line-bar{width:100%;border-radius:999px;pointer-events:none;}
+.ns-free-chart-wrap{width:100%;height:100%;display:flex;flex-direction:column;min-height:0;}
+.ns-free-chart-title{font-size:16px;font-weight:800;margin-bottom:6px;text-align:center;outline:none;flex-shrink:0;}
+.ns-free-chart-svg{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;}
+.ns-free-chart-svg>.ns-chart-svg{width:100%;height:100%;max-height:none;}
+.ns-rh{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #4f46e5;border-radius:2px;z-index:35;box-sizing:border-box;}
+.ns-rh[data-dir="nw"]{top:-6px;left:-6px;cursor:nwse-resize;}
+.ns-rh[data-dir="n"]{top:-6px;left:50%;margin-left:-5.5px;cursor:ns-resize;}
+.ns-rh[data-dir="ne"]{top:-6px;right:-6px;cursor:nesw-resize;}
+.ns-rh[data-dir="e"]{top:50%;right:-6px;margin-top:-5.5px;cursor:ew-resize;}
+.ns-rh[data-dir="se"]{bottom:-6px;right:-6px;cursor:nwse-resize;}
+.ns-rh[data-dir="s"]{bottom:-6px;left:50%;margin-left:-5.5px;cursor:ns-resize;}
+.ns-rh[data-dir="sw"]{bottom:-6px;left:-6px;cursor:nesw-resize;}
+.ns-rh[data-dir="w"]{top:50%;left:-6px;margin-top:-5.5px;cursor:ew-resize;}
+.ns-rot-handle{position:absolute;top:-28px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;border:2px solid #4f46e5;cursor:grab;z-index:35;}
+.ns-rot-handle::after{content:'';position:absolute;top:10px;left:50%;width:1.5px;height:12px;background:#4f46e5;transform:translateX(-50%);}
+.ns-blank-hint{flex:1;display:flex;align-items:center;justify-content:center;border:2px dashed var(--ns-border);border-radius:16px;color:var(--ns-muted);font-size:18px;font-weight:600;text-align:center;padding:30px;}
+.ns-title-body-card{flex:1;padding:34px 38px;}
+.ns-edit-col{padding:30px 32px;}
+.ns-body-text{font-size:20px;line-height:1.68;white-space:pre-wrap;color:var(--ns-text);}
+.ns-inverted .ns-body-text{color:var(--ns-inv-text);}
+.ns-bignum-wrap{display:grid;grid-template-columns:1.35fr 1fr;gap:40px;flex:1;align-items:center;}
+.ns-bignum-val{font-size:128px;font-weight:900;line-height:1;letter-spacing:-.04em;color:var(--ns-accent);font-variant-numeric:tabular-nums;margin:8px 0 12px;}
+.ns-bignum-lbl{font-size:26px;font-weight:800;margin-bottom:14px;}
+.ns-bignum-head{font-size:20px;color:var(--ns-muted);line-height:1.5;margin:0;}
+.ns-inverted .ns-bignum-head{color:var(--ns-inv-muted);}
+.ns-bignum-side{display:flex;flex-direction:column;gap:20px;}
+.ns-bignum-subcard{padding:28px 30px;}
+.ns-bignum-subval{font-size:38px;font-weight:900;color:var(--ns-accent);font-variant-numeric:tabular-nums;}
+.ns-dual-chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;flex:1;min-height:0;}
+.ns-funnel-list{display:flex;flex-direction:column;gap:18px;flex:1;justify-content:center;}
+.ns-funnel-row{display:flex;align-items:center;gap:18px;}
+.ns-funnel-bar{height:76px;border-radius:14px;color:#fff;padding:0 26px;display:flex;align-items:center;justify-content:space-between;min-width:260px;box-shadow:0 6px 18px rgba(15,23,42,.12);}
+.ns-funnel-lbl{font-size:18px;font-weight:700;}
+.ns-funnel-val{font-size:22px;font-weight:900;font-variant-numeric:tabular-nums;}
+.ns-funnel-note{font-size:16px;font-weight:700;color:var(--ns-muted);white-space:nowrap;}
+.ns-bento-grid{display:grid;grid-template-columns:1fr 1.15fr;gap:20px;flex:1;min-height:0;}
+.ns-bento-hero{background:var(--ns-primary);color:#fff;border-radius:20px;padding:34px;display:flex;flex-direction:column;justify-content:center;gap:12px;}
+.ns-pill-badge.sm{align-self:flex-start;font-size:12px;padding:5px 12px;margin-bottom:4px;}
+.ns-bento-stat{font-size:76px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums;}
+.ns-bento-htitle{font-size:26px;font-weight:800;}
+.ns-bento-hbody{font-size:16.5px;opacity:.88;line-height:1.55;}
+.ns-bento-right{display:flex;flex-direction:column;gap:18px;min-height:0;}
+.ns-bento-small-row{display:grid;grid-template-columns:1fr 1fr;gap:18px;flex:1;}
+.ns-bento-sm{justify-content:center;align-items:flex-start;}
+.ns-kpi-value.sm{font-size:38px;}
+.ns-bento-wide{flex:1;justify-content:center;}
+.ns-grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;flex:1;}
+.ns-four-card{padding:26px 22px;gap:14px;}
+.ns-pros-card{border-top:5px solid #059669;}
+.ns-cons-card{border-top:5px solid #dc2626;}
+.ns-price-card{position:relative;padding:28px 26px;gap:10px;}
+.ns-price-card.rec{border:2.5px solid var(--ns-accent);box-shadow:0 12px 32px rgba(37,99,235,.14);}
+.ns-price-badge{position:absolute;top:14px;right:16px;padding:4px 12px;border-radius:999px;background:var(--ns-accent);color:#fff;font-size:12px;font-weight:800;}
+.ns-price-val{font-size:34px;font-weight:900;color:var(--ns-primary);font-variant-numeric:tabular-nums;}
+.ns-inverted .ns-price-val{color:var(--ns-inv-text);}
+.ns-hero-img-wrap{display:flex;flex-direction:column;gap:18px;flex:1;min-height:0;}
+.ns-hero-frame{flex:1;max-height:410px;min-height:280px;}
+.ns-hero-meta{flex-shrink:0;}
+.ns-photo-card{display:flex;flex-direction:column;gap:10px;min-height:0;}
+.ns-photo-frame{flex:1;min-height:270px;max-height:330px;}
+.ns-team-card{align-items:center;justify-content:center;padding:34px 24px;gap:12px;}
+.ns-avatar-circle{width:86px;height:86px;border-radius:50%;background:var(--ns-primary);color:#fff;font-size:28px;font-weight:900;display:flex;align-items:center;justify-content:center;margin-bottom:6px;}
+.ns-team-role{font-size:15px;font-weight:800;color:var(--ns-accent);}
+.ns-faq-list{display:flex;flex-direction:column;gap:16px;flex:1;justify-content:center;}
+.ns-faq-item{background:var(--ns-surface);border:1px solid var(--ns-border);border-radius:14px;padding:20px 24px;display:flex;flex-direction:column;gap:8px;}
+.ns-inverted .ns-faq-item{background:var(--ns-inv-surface);border-color:rgba(255,255,255,.15);}
+.ns-faq-q{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:800;}
+.ns-q-badge{width:30px;height:30px;border-radius:8px;background:var(--ns-accent);color:#fff;font-size:15px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+.ns-faq-a{font-size:16.5px;color:var(--ns-muted);padding-left:42px;line-height:1.52;}
+.ns-inverted .ns-faq-a{color:var(--ns-inv-muted);}
 `;
 
   function buildStandaloneHtml(deck) {

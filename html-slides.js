@@ -1,5 +1,6 @@
-/* NewtOffice Modular HTML Presentation Studio Controller (v26)
- * Exposes window.NewtHtmlSlides — completely decoupled from app.js internals.
+/* NewtOffice Modular HTML Presentation Studio Controller (v27)
+ * Full Freeform Editing: Text Boxes, Shapes, Arrows, Lines, Freeform Charts, Images,
+ * Drag / 8-Handle Resize / Rotate, Template Element Styling & Repositioning + Ribbon API.
  */
 (function (root) {
   'use strict';
@@ -15,15 +16,20 @@
     externalZoomPct: 100,
     undoStack: [],
     redoStack: [],
-    pickerMode: 'add', // 'add' | 'convert'
+    selectedTarget: null, // null | { kind: 'free', id } | { kind: 'bind', path }
+    clipboardFree: null,
+    pickerMode: 'add',
     pickerCat: '전체',
     aiEngine: 'fast',
+    uploadSlotIdx: null,
     presIdx: 0,
     presTimerId: null,
     presStartTs: 0,
     presNotesOpen: false,
     presLaser: false,
     fitObserver: null,
+    currentScale: 1,
+    replaceFreeImageId: null,
   };
 
   function toast(msg) {
@@ -38,6 +44,10 @@
       .replace(/"/g, '&quot;');
   }
 
+  function uid(prefix = 'fi') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.deck));
@@ -48,7 +58,11 @@
 
   function pushUndo() {
     try {
-      state.undoStack.push(JSON.stringify({ deck: state.deck, currentIdx: state.currentIdx }));
+      state.undoStack.push(JSON.stringify({
+        deck: state.deck,
+        currentIdx: state.currentIdx,
+        selectedTarget: state.selectedTarget,
+      }));
       if (state.undoStack.length > 40) state.undoStack.shift();
       state.redoStack = [];
     } catch (_) {}
@@ -56,26 +70,55 @@
 
   function undo() {
     if (!state.undoStack.length) { toast('실행 취소할 슬라이드 작업이 없습니다.'); return; }
-    state.redoStack.push(JSON.stringify({ deck: state.deck, currentIdx: state.currentIdx }));
+    state.redoStack.push(JSON.stringify({
+      deck: state.deck,
+      currentIdx: state.currentIdx,
+      selectedTarget: state.selectedTarget,
+    }));
     const snap = JSON.parse(state.undoStack.pop());
     state.deck = snap.deck;
     state.currentIdx = Math.max(0, Math.min((state.deck.slides || []).length - 1, snap.currentIdx || 0));
+    state.selectedTarget = snap.selectedTarget || null;
     saveState();
     renderAll();
   }
 
   function redo() {
     if (!state.redoStack.length) { toast('다시 실행할 슬라이드 작업이 없습니다.'); return; }
-    state.undoStack.push(JSON.stringify({ deck: state.deck, currentIdx: state.currentIdx }));
+    state.undoStack.push(JSON.stringify({
+      deck: state.deck,
+      currentIdx: state.currentIdx,
+      selectedTarget: state.selectedTarget,
+    }));
     const snap = JSON.parse(state.redoStack.pop());
     state.deck = snap.deck;
     state.currentIdx = Math.max(0, Math.min((state.deck.slides || []).length - 1, snap.currentIdx || 0));
+    state.selectedTarget = snap.selectedTarget || null;
     saveState();
     renderAll();
   }
 
   function currentSlide() {
     return (state.deck?.slides || [])[state.currentIdx] || null;
+  }
+
+  function getFreeItemById(id) {
+    const sl = currentSlide();
+    if (!sl || !Array.isArray(sl.freeItems)) return null;
+    return sl.freeItems.find((x) => x.id === id) || null;
+  }
+
+  function getSelectedFree() {
+    if (state.selectedTarget?.kind !== 'free') return null;
+    return getFreeItemById(state.selectedTarget.id);
+  }
+
+  function ensureBindStyleObj(path) {
+    const sl = currentSlide();
+    if (!sl || !path) return null;
+    if (!sl.elStyles || typeof sl.elStyles !== 'object') sl.elStyles = {};
+    if (!sl.elStyles[path] || typeof sl.elStyles[path] !== 'object') sl.elStyles[path] = {};
+    return sl.elStyles[path];
   }
 
   function loadInitialDeck() {
@@ -89,8 +132,7 @@
         }
       }
     } catch (_) {}
-    const tpl = C().getStarterTemplates()[0];
-    state.deck = tpl.build();
+    state.deck = C().getStarterTemplates()[0].build();
   }
 
   function setByPath(obj, path, val) {
@@ -105,7 +147,8 @@
   }
 
   function injectSlideCoreStyle() {
-    if (document.getElementById('newtHtmlSlidesCoreCss')) return;
+    const existing = document.getElementById('newtHtmlSlidesCoreCss');
+    if (existing) { existing.textContent = R().SLIDE_CORE_CSS; return; }
     const st = document.createElement('style');
     st.id = 'newtHtmlSlidesCoreCss';
     st.textContent = R().SLIDE_CORE_CSS;
@@ -113,28 +156,21 @@
   }
 
   function buildShellMarkup() {
-    const themeOpts = Object.values(C().THEMES)
-      .map((t) => `<option value="${t.id}">${t.name}</option>`)
-      .join('');
+    const themeOpts = Object.values(C().THEMES).map((t) => `<option value="${t.id}">${t.name}</option>`).join('');
     return `
       <div class="hs-shell">
         <div class="hs-toolbar">
           <div class="hs-tb-group">
             <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.openLayoutPicker('add')">+ 슬라이드</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.openLayoutPicker('convert')">레이아웃 변경</button>
-            <button type="button" class="hs-btn ai" onclick="NewtHtmlSlides.openAiModal()">AI 덱 생성</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.openTemplateModal()">템플릿</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('text')">T 텍스트</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('roundRect')">▭ 도형</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})">그래프</button>
+            <button type="button" class="hs-btn ai" onclick="NewtHtmlSlides.openAiModal()">AI 생성</button>
           </div>
           <div class="hs-tb-group">
             <select id="hsThemeSelect" class="hs-select" title="전체 테마" onchange="NewtHtmlSlides.setTheme(this.value)">${themeOpts}</select>
-            <button type="button" class="hs-btn icon-only" title="위로 이동" onclick="NewtHtmlSlides.moveSlide(-1)">▲</button>
-            <button type="button" class="hs-btn icon-only" title="아래로 이동" onclick="NewtHtmlSlides.moveSlide(1)">▼</button>
-            <button type="button" class="hs-btn icon-only" title="슬라이드 복제" onclick="NewtHtmlSlides.duplicateSlide()">⧉</button>
-            <button type="button" class="hs-btn icon-only" title="슬라이드 삭제" style="color:#b91c1c;" onclick="NewtHtmlSlides.deleteSlide()">×</button>
-          </div>
-          <div class="hs-tb-group">
             <button type="button" class="hs-btn" onclick="NewtHtmlSlides.exportHtml()">.html 저장</button>
-            <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.startPresentation(false)">발표(F5)</button>
+            <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.startPresentation(false)">발표</button>
           </div>
         </div>
 
@@ -160,6 +196,7 @@
         </div>
       </div>
       <input type="file" id="hsImgUploadInput" hidden accept="image/*"/>
+      <input type="file" id="hsFreeImgInput" hidden accept="image/*"/>
     `;
   }
 
@@ -216,11 +253,11 @@
           </div>
           <div>
             <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">주제 · 회의 메모 · 원본 텍스트</label>
-            <textarea id="hsAiPrompt" class="hs-insp-textarea" style="min-height:130px;" placeholder="예: 2027년 상반기 설비 자동화 투자 검토 보고서. 비용 절감 효과 28%, 리드타임 단축, 단계별 로드맵 포함해서 임원 보고용으로 만들어줘."></textarea>
+            <textarea id="hsAiPrompt" class="hs-insp-textarea" style="min-height:130px;" placeholder="예: 2027년 상반기 설비 자동화 투자 검토 보고서. 비용 절감 28%, 리드타임 단축, 단계별 로드맵 포함."></textarea>
           </div>
           <div class="hs-insp-grid2">
             <div>
-              <label style="display:block;font-size:11.5px;font-weight:700;color:#475569;margin-bottom:4px;">슬라이드 장수</label>
+              <label class="hs-insp-lbl">슬라이드 장수</label>
               <select id="hsAiCount" class="hs-insp-select">
                 <option value="5">5장 (간결 요약)</option>
                 <option value="7" selected>7장 (표준 보고)</option>
@@ -229,7 +266,7 @@
               </select>
             </div>
             <div>
-              <label style="display:block;font-size:11.5px;font-weight:700;color:#475569;margin-bottom:4px;">테마</label>
+              <label class="hs-insp-lbl">테마</label>
               <select id="hsAiTheme" class="hs-insp-select">${themeOpts}</select>
             </div>
           </div>
@@ -292,24 +329,56 @@
     host.innerHTML = buildShellMarkup();
     ensureModals();
 
-    const imgInput = document.getElementById('hsImgUploadInput');
-    if (imgInput) {
-      imgInput.addEventListener('change', (e) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          const sl = currentSlide();
-          if (!sl) return;
-          pushUndo();
+    // Template image_split / hero_image / photo_grid slot upload
+    document.getElementById('hsImgUploadInput')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const sl = currentSlide();
+        if (!sl) return;
+        pushUndo();
+        if (state.uploadSlotIdx !== null && Array.isArray(sl.photos) && sl.photos[state.uploadSlotIdx]) {
+          sl.photos[state.uploadSlotIdx].imageUrl = reader.result;
+          state.uploadSlotIdx = null;
+        } else {
           sl.imageUrl = reader.result;
-          saveState();
-          renderAll();
+        }
+        saveState();
+        renderAll();
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Freeform image add/replace upload
+    document.getElementById('hsFreeImgInput')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const sl = currentSlide();
+        if (!sl) return;
+        pushUndo();
+        if (state.replaceFreeImageId) {
+          const it = getFreeItemById(state.replaceFreeImageId);
+          state.replaceFreeImageId = null;
+          if (it) { it.imageUrl = reader.result; saveState(); renderAll(); return; }
+        }
+        if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
+        const newItem = {
+          id: uid('img'), type: 'image', x: 390, y: 170, w: 460, h: 320,
+          imageUrl: reader.result, fit: 'contain', opacity: 1, rotate: 0,
         };
-        reader.readAsDataURL(file);
-      });
-    }
+        sl.freeItems.push(newItem);
+        state.selectedTarget = { kind: 'free', id: newItem.id };
+        saveState();
+        renderAll();
+        toast('이미지가 슬라이드에 추가되었습니다.');
+      };
+      reader.readAsDataURL(file);
+    });
 
     const stageScroll = document.getElementById('hsStageScroll');
     if (stageScroll && typeof ResizeObserver !== 'undefined') {
@@ -332,12 +401,26 @@
         }
         return;
       }
-      if (typeof currentMode !== 'undefined' && currentMode === 'slides') {
-        const active = document.activeElement;
-        const editing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
-        if (e.key === 'F5') { e.preventDefault(); startPresentation(false); }
-        else if (!editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-        else if (!editing && (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+      if (typeof currentMode === 'undefined' || currentMode !== 'slides') return;
+      const active = document.activeElement;
+      const editing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
+      if (e.key === 'F5') { e.preventDefault(); startPresentation(false); return; }
+      if (editing) return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'c' && state.selectedTarget?.kind === 'free') { e.preventDefault(); copySelectedFree(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'x' && state.selectedTarget?.kind === 'free') { e.preventDefault(); cutSelectedFree(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'v' && state.clipboardFree) { e.preventDefault(); pasteFreeItem(); }
+      else if ((e.ctrlKey || e.metaKey) && k === 'd' && state.selectedTarget?.kind === 'free') { e.preventDefault(); duplicateSelectedFree(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedTarget?.kind === 'free') { e.preventDefault(); deleteSelectedFree(); }
+      else if (state.selectedTarget && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 16 : 4;
+        nudgeSelectedTarget(
+          e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0),
+          e.key === 'ArrowUp' ? -step : (e.key === 'ArrowDown' ? step : 0)
+        );
       }
     });
 
@@ -364,6 +447,7 @@
       const availH = Math.max(160, scrollEl.clientHeight - (window.innerWidth <= 900 ? 20 : 44));
       const fit = Math.min(availW / 1280, availH / 720);
       const scale = Math.max(0.2, fit * (state.externalZoomPct / 100));
+      state.currentScale = scale;
       sizer.style.width = `${Math.round(1280 * scale)}px`;
       sizer.style.height = `${Math.round(720 * scale)}px`;
       const sl = sizer.querySelector('.ns-slide');
@@ -375,6 +459,17 @@
     });
   }
 
+  function syncRibbonValues() {
+    const fSel = document.getElementById('hsRibbonFont');
+    const sSel = document.getElementById('hsRibbonFontSize');
+    const sl = currentSlide();
+    let style = null;
+    if (state.selectedTarget?.kind === 'free') style = getSelectedFree();
+    else if (state.selectedTarget?.kind === 'bind') style = sl?.elStyles?.[state.selectedTarget.path] || null;
+    if (fSel && style?.fontFamily) fSel.value = style.fontFamily;
+    if (sSel && style?.fontSize) sSel.value = String(Math.round(style.fontSize));
+  }
+
   function renderStatusBar() {
     if (typeof currentMode === 'undefined' || currentMode !== 'slides') return;
     const ready = document.getElementById('statusReadyText');
@@ -383,9 +478,10 @@
     const total = state.deck?.slides?.length || 0;
     const sl = currentSlide();
     const def = sl ? C().getTypeDef(sl.type) : null;
+    const freeCnt = (sl?.freeItems || []).length;
     if (ready) ready.textContent = `슬라이드 ${state.currentIdx + 1} / ${total}`;
     if (ctx) ctx.textContent = `HTML 슬라이드 · ${C().THEMES[state.deck?.theme]?.name || '네이비'}`;
-    if (met) met.textContent = def ? `${def.name} · 16:9` : '16:9';
+    if (met) met.textContent = `${def ? def.name : '16:9'}${freeCnt ? ` · 자유 개체 ${freeCnt}개` : ''}`;
   }
 
   function renderRail() {
@@ -396,32 +492,217 @@
     state.deck.slides.forEach((s, i) => {
       const row = document.createElement('div');
       row.className = `hs-thumb-row${i === state.currentIdx ? ' active' : ''}`;
-      row.innerHTML = `<span class="hs-thumb-num">${i + 1}</span><div class="hs-thumb-card">${R().renderSlideHtml(s, state.deck, i, total, false)}</div>`;
+      row.innerHTML = `<span class="hs-thumb-num">${i + 1}</span><div class="hs-thumb-card">${R().renderSlideHtml(s, state.deck, i, total, false, null)}</div>`;
       row.onclick = () => {
         state.currentIdx = i;
+        state.selectedTarget = null;
         renderAll();
       };
       list.appendChild(row);
     });
   }
 
+  function startFreeDrag(e, it, itemEl) {
+    if (e.target.isContentEditable && document.activeElement === e.target) return;
+    const scale = Math.max(0.15, state.currentScale || 1);
+    const sx = e.clientX, sy = e.clientY;
+    const ox = it.x || 0, oy = it.y || 0;
+    let moved = false;
+    const move = (me) => {
+      const dx = (me.clientX - sx) / scale;
+      const dy = (me.clientY - sy) / scale;
+      if (!moved && Math.hypot(dx, dy) > 2) { pushUndo(); moved = true; }
+      if (!moved) return;
+      it.x = Math.round(Math.max(-100, Math.min(1240, ox + dx)));
+      it.y = Math.round(Math.max(-60, Math.min(690, oy + dy)));
+      itemEl.style.left = `${it.x}px`;
+      itemEl.style.top = `${it.y}px`;
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      if (moved) { saveState(); renderRail(); fitStageAndThumbs(); renderInspector(); }
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  function startFreeResize(e, it, itemEl, dir) {
+    e.stopPropagation(); e.preventDefault();
+    pushUndo();
+    const scale = Math.max(0.15, state.currentScale || 1);
+    const sx = e.clientX, sy = e.clientY;
+    const ox = it.x || 0, oy = it.y || 0, ow = it.w || 200, oh = it.h || 80;
+    const move = (me) => {
+      const dx = (me.clientX - sx) / scale;
+      const dy = (me.clientY - sy) / scale;
+      let nx = ox, ny = oy, nw = ow, nh = oh;
+      if (dir.includes('e')) nw = Math.max(36, ow + dx);
+      if (dir.includes('s')) nh = Math.max(20, oh + dy);
+      if (dir.includes('w')) { nw = Math.max(36, ow - dx); nx = ox + (ow - nw); }
+      if (dir.includes('n')) { nh = Math.max(20, oh - dy); ny = oy + (oh - nh); }
+      it.x = Math.round(nx); it.y = Math.round(ny);
+      it.w = Math.round(nw); it.h = Math.round(nh);
+      itemEl.style.left = `${it.x}px`; itemEl.style.top = `${it.y}px`;
+      itemEl.style.width = `${it.w}px`; itemEl.style.height = `${it.h}px`;
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      saveState(); renderAll();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  function startFreeRotate(e, it, itemEl) {
+    e.stopPropagation(); e.preventDefault();
+    pushUndo();
+    const rect = itemEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const move = (me) => {
+      let deg = Math.round((Math.atan2(me.clientY - cy, me.clientX - cx) * 180) / Math.PI + 90);
+      if (me.shiftKey) deg = Math.round(deg / 15) * 15;
+      it.rotate = ((deg % 360) + 360) % 360;
+      itemEl.style.transform = `rotate(${it.rotate}deg)`;
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      saveState(); renderInspector(); renderRail(); fitStageAndThumbs();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  function attachBindDragPill(slideEl, node, path) {
+    const old = slideEl.querySelector('.ns-bind-drag-pill');
+    if (old) old.remove();
+    const pill = document.createElement('div');
+    pill.className = 'ns-bind-drag-pill';
+    pill.textContent = '⋮⋮ 이동';
+    const scale = Math.max(0.15, state.currentScale || 1);
+    const sRect = slideEl.getBoundingClientRect();
+    const nRect = node.getBoundingClientRect();
+    pill.style.left = `${Math.max(4, Math.round((nRect.left - sRect.left) / scale))}px`;
+    pill.style.top = `${Math.max(4, Math.round((nRect.top - sRect.top) / scale - 26))}px`;
+    pill.addEventListener('mousedown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const st = ensureBindStyleObj(path);
+      if (!st) return;
+      pushUndo();
+      const sx = e.clientX, sy = e.clientY;
+      const odx = Number(st.dx) || 0, ody = Number(st.dy) || 0;
+      const move = (me) => {
+        st.dx = Math.round(odx + (me.clientX - sx) / scale);
+        st.dy = Math.round(ody + (me.clientY - sy) / scale);
+        node.style.transform = `translate(${st.dx}px,${st.dy}px)`;
+        const nr = node.getBoundingClientRect();
+        pill.style.left = `${Math.max(4, Math.round((nr.left - sRect.left) / scale))}px`;
+        pill.style.top = `${Math.max(4, Math.round((nr.top - sRect.top) / scale - 26))}px`;
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+        saveState(); renderInspector(); renderRail(); fitStageAndThumbs();
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    });
+    slideEl.appendChild(pill);
+  }
+
   function renderStage() {
     const sizer = document.getElementById('hsStageSizer');
     const sl = currentSlide();
     if (!sizer || !sl) return;
-    sizer.innerHTML = R().renderSlideHtml(sl, state.deck, state.currentIdx, state.deck.slides.length, true);
+    const selFreeId = state.selectedTarget?.kind === 'free' ? state.selectedTarget.id : null;
+    sizer.innerHTML = R().renderSlideHtml(sl, state.deck, state.currentIdx, state.deck.slides.length, true, selFreeId);
 
     const slideEl = sizer.querySelector('.ns-slide');
     if (slideEl) {
+      // Blank canvas click clears selection
+      slideEl.addEventListener('mousedown', (e) => {
+        if (e.target === slideEl || e.target.classList.contains('ns-slide-content') || e.target.classList.contains('ns-cover-body')) {
+          if (state.selectedTarget !== null) {
+            state.selectedTarget = null;
+            renderStage(); renderInspector(); syncRibbonValues(); fitStageAndThumbs();
+          }
+        }
+      });
+
+      // Template [data-bind] selection + inline text editing
       slideEl.querySelectorAll('[data-bind]').forEach((node) => {
+        const path = node.dataset.bind;
+        if (state.selectedTarget?.kind === 'bind' && state.selectedTarget.path === path) {
+          node.classList.add('ns-bind-selected');
+          requestAnimationFrame(() => attachBindDragPill(slideEl, node, path));
+        }
+        node.addEventListener('mousedown', (e) => {
+          e.stopPropagation();
+          if (state.selectedTarget?.kind !== 'bind' || state.selectedTarget.path !== path) {
+            state.selectedTarget = { kind: 'bind', path };
+            slideEl.querySelectorAll('.ns-bind-selected').forEach((x) => x.classList.remove('ns-bind-selected'));
+            slideEl.querySelectorAll('.ns-free-item.selected').forEach((x) => x.classList.remove('selected'));
+            slideEl.querySelectorAll('.ns-rh, .ns-rot-handle').forEach((x) => x.remove());
+            node.classList.add('ns-bind-selected');
+            attachBindDragPill(slideEl, node, path);
+            renderInspector();
+            syncRibbonValues();
+          }
+        });
         node.addEventListener('input', () => {
-          setByPath(sl, node.dataset.bind, node.innerText);
+          setByPath(sl, path, node.innerText);
           saveState();
-          // Debounce thumbnail refresh lightly
           clearTimeout(state._thTimer);
-          state._thTimer = setTimeout(() => { renderRail(); fitStageAndThumbs(); }, 250);
+          state._thTimer = setTimeout(() => { renderRail(); fitStageAndThumbs(); }, 260);
         });
       });
+
+      // Freeform items: select, drag, resize, rotate, inline edit
+      slideEl.querySelectorAll('.ns-free-item').forEach((itemEl) => {
+        const id = itemEl.dataset.freeId;
+        const it = getFreeItemById(id);
+        if (!it) return;
+        itemEl.addEventListener('mousedown', (e) => {
+          if (e.target.classList.contains('ns-rh') || e.target.classList.contains('ns-rot-handle')) return;
+          e.stopPropagation();
+          if (state.selectedTarget?.kind !== 'free' || state.selectedTarget.id !== id) {
+            state.selectedTarget = { kind: 'free', id };
+            renderStage();
+            renderInspector();
+            syncRibbonValues();
+            fitStageAndThumbs();
+            const fresh = document.querySelector(`.ns-free-item[data-free-id="${id}"]`);
+            if (fresh) startFreeDrag(e, it, fresh);
+            return;
+          }
+          startFreeDrag(e, it, itemEl);
+        });
+        itemEl.querySelectorAll('.ns-rh').forEach((rh) => {
+          rh.addEventListener('mousedown', (e) => startFreeResize(e, it, itemEl, rh.dataset.dir));
+        });
+        const rotH = itemEl.querySelector('.ns-rot-handle');
+        if (rotH) rotH.addEventListener('mousedown', (e) => startFreeRotate(e, it, itemEl));
+        const txtEl = itemEl.querySelector('[data-free-text]');
+        if (txtEl) {
+          txtEl.addEventListener('mousedown', (e) => { if (document.activeElement === txtEl) e.stopPropagation(); });
+          txtEl.addEventListener('input', () => {
+            it.text = txtEl.innerText;
+            saveState();
+            clearTimeout(state._thTimer);
+            state._thTimer = setTimeout(() => { renderRail(); fitStageAndThumbs(); }, 260);
+          });
+        }
+        const chTitle = itemEl.querySelector('[data-free-chart-title]');
+        if (chTitle) {
+          chTitle.addEventListener('mousedown', (e) => { if (document.activeElement === chTitle) e.stopPropagation(); });
+          chTitle.addEventListener('input', () => { it.chartTitle = chTitle.innerText; saveState(); });
+        }
+      });
+
+      // Checklist status toggle
       slideEl.querySelectorAll('[data-toggle-task]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -431,14 +712,24 @@
           if (!tk) return;
           pushUndo();
           tk.status = order[(order.indexOf(tk.status) + 1) % order.length];
-          saveState();
-          renderStage();
-          renderRail();
-          fitStageAndThumbs();
+          saveState(); renderAll();
         });
       });
+
+      // Template image_split / hero_image / photo_grid upload
       slideEl.querySelectorAll('[data-upload-img]').forEach((box) => {
-        box.addEventListener('click', () => document.getElementById('hsImgUploadInput')?.click());
+        box.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.uploadSlotIdx = null;
+          document.getElementById('hsImgUploadInput')?.click();
+        });
+      });
+      slideEl.querySelectorAll('[data-upload-slot]').forEach((box) => {
+        box.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.uploadSlotIdx = Number(box.dataset.uploadSlot);
+          document.getElementById('hsImgUploadInput')?.click();
+        });
       });
     }
 
@@ -450,9 +741,149 @@
     const el = document.getElementById('hsInspector');
     const sl = currentSlide();
     if (!el || !sl) return;
+    const FONT_OPTS = [
+      ["'Pretendard','Malgun Gothic',sans-serif", 'Pretendard'],
+      ["'Malgun Gothic',sans-serif", '맑은 고딕'],
+      ["'Batang',serif", '바탕체'],
+      ["Arial,sans-serif", 'Arial'],
+      ["Consolas,monospace", 'Consolas'],
+    ];
+
+    // CASE 1: Freeform item selected
+    if (state.selectedTarget?.kind === 'free') {
+      const it = getSelectedFree();
+      if (!it) { state.selectedTarget = null; return renderInspector(); }
+      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', chart: '자유 그래프', image: '이미지' };
+      const fOpts = FONT_OPTS.map(([v, l]) => `<option value="${esc(v)}" ${(it.fontFamily || '') === v ? 'selected' : ''}>${l}</option>`).join('');
+      let extra = '';
+      if (it.type === 'chart') {
+        extra = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">그래프 유형 · 데이터</div>
+          <div class="hs-seg">
+            ${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, lbl]) =>
+              `<button type="button" class="${(it.chartType || 'bar') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateFreeProp('chartType','${k}')">${lbl}</button>`
+            ).join('')}
+          </div>
+          <label class="hs-insp-lbl">그래프 제목</label>
+          <input class="hs-insp-input" value="${esc(it.chartTitle || '')}" onchange="NewtHtmlSlides.updateFreeProp('chartTitle',this.value)"/>
+          <label class="hs-insp-lbl">항목 (쉼표 구분)</label>
+          <input class="hs-insp-input" value="${esc((it.labels || []).join(', '))}" onchange="NewtHtmlSlides.updateFreeChartCsv('labels',this.value)"/>
+          <label class="hs-insp-lbl">값 (쉼표 구분)</label>
+          <input class="hs-insp-input" value="${esc((it.values || []).join(', '))}" onchange="NewtHtmlSlides.updateFreeChartCsv('values',this.value)"/>
+          <label class="hs-insp-lbl">단위</label>
+          <input class="hs-insp-input" value="${esc(it.unit || '')}" onchange="NewtHtmlSlides.updateFreeProp('unit',this.value)"/>
+        </div>`;
+      } else if (it.type === 'image') {
+        extra = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">이미지 설정</div>
+          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.triggerFreeImageUpload(true)">이미지 파일 교체</button>
+          <div class="hs-seg">
+            <button type="button" class="${(it.fit || 'contain') === 'contain' ? 'active' : ''}" onclick="NewtHtmlSlides.updateFreeProp('fit','contain')">맞춤(contain)</button>
+            <button type="button" class="${it.fit === 'cover' ? 'active' : ''}" onclick="NewtHtmlSlides.updateFreeProp('fit','cover')">채움(cover)</button>
+          </div>
+          <input class="hs-insp-input" placeholder="이미지 URL 입력" value="${esc(it.imageUrl && !it.imageUrl.startsWith('data:') ? it.imageUrl : '')}" onchange="NewtHtmlSlides.updateFreeProp('imageUrl',this.value)"/>
+        </div>`;
+      }
+
+      el.innerHTML = `
+        <div class="hs-insp-sec">
+          <button type="button" class="hs-btn" style="align-self:flex-start;height:26px;font-size:11px;" onclick="NewtHtmlSlides.clearSelection()">← 슬라이드 설정</button>
+          <div style="font-size:14px;font-weight:800;color:#4f46e5;">${typeNames[it.type] || '자유 개체'}</div>
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">위치 · 크기 · 회전</div>
+          <div class="hs-insp-grid2">
+            <div><label class="hs-insp-lbl">가로 X</label><input type="number" class="hs-insp-input" value="${Math.round(it.x || 0)}" onchange="NewtHtmlSlides.updateFreeProp('x',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">세로 Y</label><input type="number" class="hs-insp-input" value="${Math.round(it.y || 0)}" onchange="NewtHtmlSlides.updateFreeProp('y',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">너비 W</label><input type="number" class="hs-insp-input" value="${Math.round(it.w || 200)}" onchange="NewtHtmlSlides.updateFreeProp('w',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">높이 H</label><input type="number" class="hs-insp-input" value="${Math.round(it.h || 80)}" onchange="NewtHtmlSlides.updateFreeProp('h',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">회전 °</label><input type="number" class="hs-insp-input" value="${Math.round(it.rotate || 0)}" onchange="NewtHtmlSlides.updateFreeProp('rotate',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">투명도 %</label><input type="number" min="10" max="100" class="hs-insp-input" value="${Math.round((it.opacity ?? 1) * 100)}" onchange="NewtHtmlSlides.updateFreeProp('opacity',Math.max(0.1,Math.min(1,Number(this.value)/100)))"/></div>
+          </div>
+        </div>
+        ${extra}
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">글꼴 · 색상 · 테두리</div>
+          <select class="hs-insp-select" onchange="NewtHtmlSlides.applyStyleProp('fontFamily',this.value)">${fOpts}</select>
+          <div class="hs-insp-grid2">
+            <div><label class="hs-insp-lbl">글자 크기</label><input type="number" class="hs-insp-input" value="${it.fontSize || 20}" onchange="NewtHtmlSlides.applyStyleProp('fontSize',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">테두리 두께</label><input type="number" min="0" max="12" class="hs-insp-input" value="${it.borderWidth || 0}" onchange="NewtHtmlSlides.updateFreeProp('borderWidth',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">글자 색</label><input type="color" class="hs-insp-color" value="${it.color && it.color.startsWith('#') ? it.color : '#0f172a'}" onchange="NewtHtmlSlides.applyStyleProp('color',this.value)"/></div>
+            <div><label class="hs-insp-lbl">채우기 색</label><input type="color" class="hs-insp-color" value="${it.bg && it.bg.startsWith('#') ? it.bg : '#eef2ff'}" onchange="NewtHtmlSlides.applyStyleProp('bg',this.value)"/></div>
+            <div><label class="hs-insp-lbl">테두리 색</label><input type="color" class="hs-insp-color" value="${it.borderColor && it.borderColor.startsWith('#') ? it.borderColor : '#4f46e5'}" onchange="NewtHtmlSlides.updateFreeProp('borderColor',this.value)"/></div>
+            <div><label class="hs-insp-lbl">모서리 둥글기</label><input type="number" min="0" max="80" class="hs-insp-input" value="${it.borderRadius || 0}" onchange="NewtHtmlSlides.updateFreeProp('borderRadius',Number(this.value))"/></div>
+          </div>
+          <div class="hs-insp-row">
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('bold')"><b>B</b></button>
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('italic')"><i>I</i></button>
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('underline')"><u>U</u></button>
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.applyStyleProp('bg','transparent')">투명</button>
+          </div>
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">정렬 · 순서 · 관리</div>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.reorderSelectedFree('front')">맨 앞으로</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.reorderSelectedFree('back')">맨 뒤로</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.alignSelectedFree('center')">가로 중앙</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.alignSelectedFree('middle')">세로 중앙</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.duplicateSelectedFree()">복제</button>
+            <button type="button" class="hs-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.deleteSelectedFree()">삭제</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // CASE 2: Template [data-bind] element selected
+    if (state.selectedTarget?.kind === 'bind') {
+      const path = state.selectedTarget.path;
+      const st = sl.elStyles?.[path] || {};
+      const fOpts = FONT_OPTS.map(([v, l]) => `<option value="${esc(v)}" ${(st.fontFamily || '') === v ? 'selected' : ''}>${l}</option>`).join('');
+      el.innerHTML = `
+        <div class="hs-insp-sec">
+          <button type="button" class="hs-btn" style="align-self:flex-start;height:26px;font-size:11px;" onclick="NewtHtmlSlides.clearSelection()">← 슬라이드 설정</button>
+          <div style="font-size:13.5px;font-weight:800;color:#4f46e5;">템플릿 요소 서식 · 위치</div>
+          <span style="font-size:11px;color:#64748b;">슬라이드 위 파란색 <b>⋮⋮ 이동</b> 손잡이를 끌어 자유롭게 이동할 수 있습니다.</span>
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">글꼴 · 크기 · 색상</div>
+          <select class="hs-insp-select" onchange="NewtHtmlSlides.applyStyleProp('fontFamily',this.value)">${fOpts}</select>
+          <div class="hs-insp-grid2">
+            <div><label class="hs-insp-lbl">글자 크기 (px)</label><input type="number" class="hs-insp-input" placeholder="기본" value="${st.fontSize || ''}" onchange="NewtHtmlSlides.applyStyleProp('fontSize',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">정렬</label>
+              <select class="hs-insp-select" onchange="NewtHtmlSlides.applyStyleProp('align',this.value)">
+                <option value="">기본</option>
+                <option value="left" ${st.align === 'left' ? 'selected' : ''}>왼쪽</option>
+                <option value="center" ${st.align === 'center' ? 'selected' : ''}>가운데</option>
+                <option value="right" ${st.align === 'right' ? 'selected' : ''}>오른쪽</option>
+              </select>
+            </div>
+            <div><label class="hs-insp-lbl">글자 색</label><input type="color" class="hs-insp-color" value="${st.color || '#0f172a'}" onchange="NewtHtmlSlides.applyStyleProp('color',this.value)"/></div>
+            <div><label class="hs-insp-lbl">배경 색</label><input type="color" class="hs-insp-color" value="${st.bg && st.bg !== 'transparent' ? st.bg : '#fef08a'}" onchange="NewtHtmlSlides.applyStyleProp('bg',this.value)"/></div>
+          </div>
+          <div class="hs-insp-row">
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('bold')"><b>B</b></button>
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('italic')"><i>I</i></button>
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.toggleStyleFlag('underline')"><u>U</u></button>
+            <button type="button" class="hs-btn" style="flex:1;justify-content:center;" onclick="NewtHtmlSlides.applyStyleProp('bg','transparent')">투명</button>
+          </div>
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">위치 오프셋</div>
+          <div class="hs-insp-grid2">
+            <div><label class="hs-insp-lbl">가로 X (px)</label><input type="number" class="hs-insp-input" value="${st.dx || 0}" onchange="NewtHtmlSlides.applyStyleProp('dx',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">세로 Y (px)</label><input type="number" class="hs-insp-input" value="${st.dy || 0}" onchange="NewtHtmlSlides.applyStyleProp('dy',Number(this.value))"/></div>
+          </div>
+          <button type="button" class="hs-btn" style="justify-content:center;" onclick="NewtHtmlSlides.resetSelectedBindStyle()">위치 · 서식 초기화</button>
+        </div>
+      `;
+      return;
+    }
+
+    // CASE 3: Slide Settings
     const def = C().getTypeDef(sl.type);
     let contextual = '';
-
     if (sl.type === 'chart') {
       contextual = `
         <div class="hs-insp-sec">
@@ -462,116 +893,101 @@
               `<button type="button" class="${(sl.chartType || 'bar') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('chartType','${k}')">${lbl}</button>`
             ).join('')}
           </div>
-          <label style="font-size:11px;font-weight:600;color:#475569;">항목 (쉼표 구분)</label>
-          <input class="hs-insp-input" value="${esc((sl.labels || []).join(', '))}" onchange="NewtHtmlSlides.updateChartCsv('labels', this.value)"/>
-          <label style="font-size:11px;font-weight:600;color:#475569;">값 (쉼표 구분)</label>
-          <input class="hs-insp-input" value="${esc((sl.values || []).join(', '))}" onchange="NewtHtmlSlides.updateChartCsv('values', this.value)"/>
-          <label style="font-size:11px;font-weight:600;color:#475569;">단위 (예: %, 억, 건)</label>
-          <input class="hs-insp-input" value="${esc(sl.unit || '')}" onchange="NewtHtmlSlides.updateSlideField('unit', this.value)"/>
+          <label class="hs-insp-lbl">항목 (쉼표 구분)</label>
+          <input class="hs-insp-input" value="${esc((sl.labels || []).join(', '))}" onchange="NewtHtmlSlides.updateChartCsv('labels',this.value)"/>
+          <label class="hs-insp-lbl">값 (쉼표 구분)</label>
+          <input class="hs-insp-input" value="${esc((sl.values || []).join(', '))}" onchange="NewtHtmlSlides.updateChartCsv('values',this.value)"/>
+          <label class="hs-insp-lbl">단위</label>
+          <input class="hs-insp-input" value="${esc(sl.unit || '')}" onchange="NewtHtmlSlides.updateSlideField('unit',this.value)"/>
         </div>`;
     } else if (sl.type === 'table') {
       const colOpts = (sl.headers || []).map((h, i) => `<option value="${i}" ${sl.highlightCol === i ? 'selected' : ''}>${i + 1}열: ${esc(h.slice(0, 10))}</option>`).join('');
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">표 구조 편집</div>
-          <div class="hs-insp-grid2">
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('addRow')">+ 행 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('delRow')">- 행 삭제</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('addCol')">+ 열 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('delCol')">- 열 삭제</button>
-          </div>
-          <label style="font-size:11px;font-weight:600;color:#475569;margin-top:4px;">강조 열</label>
-          <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('highlightCol', Number(this.value))">
-            <option value="-1" ${sl.highlightCol === -1 ? 'selected' : ''}>강조 없음</option>${colOpts}
-          </select>
-        </div>`;
-    } else if (sl.type === 'kpi') {
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">KPI 카드 관리 (${(sl.metrics || []).length}개)</div>
-          <div class="hs-insp-grid2">
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('metrics','add')">+ 지표 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('metrics','del')">- 마지막 삭제</button>
-          </div>
-        </div>`;
-    } else if (sl.type === 'agenda') {
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">목차 항목 (${(sl.items || []).length}개)</div>
-          <div class="hs-insp-grid2">
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('items','add')">+ 항목 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('items','del')">- 마지막 삭제</button>
-          </div>
-        </div>`;
-    } else if (sl.type === 'process') {
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">단계 관리 (${(sl.steps || []).length}단계)</div>
-          <div class="hs-insp-grid2">
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('steps','add')">+ 단계 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('steps','del')">- 마지막 삭제</button>
-          </div>
-        </div>`;
-    } else if (sl.type === 'timeline') {
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">마일스톤 (${(sl.milestones || []).length}개)</div>
-          <div class="hs-insp-grid2">
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('milestones','add')">+ 단계 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('milestones','del')">- 마지막 삭제</button>
-          </div>
-        </div>`;
-    } else if (sl.type === 'checklist') {
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">실행 과제 (${(sl.tasks || []).length}개)</div>
-          <div class="hs-insp-grid2">
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('tasks','add')">+ 과제 추가</button>
-            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('tasks','del')">- 마지막 삭제</button>
-          </div>
-          <span style="font-size:11px;color:#64748b;">슬라이드 안의 상태 배지를 클릭해 완료/진행중/예정을 전환하세요.</span>
-        </div>`;
-    } else if (sl.type === 'image_split') {
-      contextual = `
-        <div class="hs-insp-sec">
-          <div class="hs-insp-title">이미지 설정</div>
-          <div class="hs-seg">
-            <button type="button" class="${sl.side === 'left' ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('side','left')">이미지 좌측</button>
-            <button type="button" class="${sl.side !== 'left' ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('side','right')">이미지 우측</button>
-          </div>
-          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="document.getElementById('hsImgUploadInput')?.click()">기기에서 이미지 업로드</button>
-          <input class="hs-insp-input" placeholder="또는 이미지 URL 붙여넣기" value="${esc(sl.imageUrl && !sl.imageUrl.startsWith('data:') ? sl.imageUrl : '')}" onchange="NewtHtmlSlides.updateSlideField('imageUrl', this.value)"/>
-        </div>`;
+      contextual = `<div class="hs-insp-sec">
+        <div class="hs-insp-title">표 구조 편집</div>
+        <div class="hs-insp-grid2">
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('addRow')">+ 행 추가</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('delRow')">- 행 삭제</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('addCol')">+ 열 추가</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('delCol')">- 열 삭제</button>
+        </div>
+        <label class="hs-insp-lbl">강조 열</label>
+        <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('highlightCol',Number(this.value))"><option value="-1" ${sl.highlightCol === -1 ? 'selected' : ''}>강조 없음</option>${colOpts}</select>
+      </div>`;
+    } else if (['kpi', 'agenda', 'process', 'timeline', 'checklist'].includes(sl.type)) {
+      const map = { kpi: 'metrics', agenda: 'items', process: 'steps', timeline: 'milestones', checklist: 'tasks' };
+      const field = map[sl.type];
+      contextual = `<div class="hs-insp-sec">
+        <div class="hs-insp-title">항목 관리 (${(sl[field] || []).length}개)</div>
+        <div class="hs-insp-grid2">
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('${field}','add')">+ 항목 추가</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('${field}','del')">- 마지막 삭제</button>
+        </div>
+      </div>`;
+    } else if (sl.type === 'dual_chart') {
+      const lc = sl.leftChart || { chartType: 'bar', labels: ['1Q', '2Q', '3Q'], values: [30, 55, 70] };
+      const rc = sl.rightChart || { chartType: 'donut', labels: ['A', 'B', 'C'], values: [50, 30, 20] };
+      contextual = `<div class="hs-insp-sec">
+        <div class="hs-insp-title">좌측 그래프 설정</div>
+        <div class="hs-seg">${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, l]) => `<button type="button" class="${(lc.chartType || 'bar') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateDualChart('leftChart','chartType','${k}')">${l}</button>`).join('')}</div>
+        <input class="hs-insp-input" value="${esc((lc.labels || []).join(', '))}" placeholder="항목 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('leftChart','labels',this.value)"/>
+        <input class="hs-insp-input" value="${esc((lc.values || []).join(', '))}" placeholder="값 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('leftChart','values',this.value)"/>
+        <div class="hs-insp-title" style="margin-top:6px;">우측 그래프 설정</div>
+        <div class="hs-seg">${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, l]) => `<button type="button" class="${(rc.chartType || 'donut') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateDualChart('rightChart','chartType','${k}')">${l}</button>`).join('')}</div>
+        <input class="hs-insp-input" value="${esc((rc.labels || []).join(', '))}" placeholder="항목 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('rightChart','labels',this.value)"/>
+        <input class="hs-insp-input" value="${esc((rc.values || []).join(', '))}" placeholder="값 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('rightChart','values',this.value)"/>
+      </div>`;
+    } else if (sl.type === 'image_split' || sl.type === 'hero_image') {
+      contextual = `<div class="hs-insp-sec">
+        <div class="hs-insp-title">이미지 설정</div>
+        <div class="hs-seg">
+          <button type="button" class="${sl.side === 'left' ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('side','left')">좌측</button>
+          <button type="button" class="${sl.side !== 'left' ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('side','right')">우측</button>
+        </div>
+        <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="document.getElementById('hsImgUploadInput')?.click()">이미지 업로드</button>
+        <input class="hs-insp-input" placeholder="이미지 URL" value="${esc(sl.imageUrl && !sl.imageUrl.startsWith('data:') ? sl.imageUrl : '')}" onchange="NewtHtmlSlides.updateSlideField('imageUrl',this.value)"/>
+      </div>`;
     }
 
     el.innerHTML = `
       <div class="hs-insp-sec">
+        <div class="hs-insp-title">자유 개체 추가</div>
+        <div class="hs-insp-grid2">
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('text')">+ 텍스트 상자</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('roundRect')">+ 도형 상자</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('circle')">+ 원 / 배지</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')">+ 화살표</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})">+ 막대 그래프</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('image')">+ 이미지</button>
+        </div>
+        <span style="font-size:11px;color:#64748b;">슬라이드 안의 텍스트나 개체를 클릭하면 글자체·크기·색상·위치를 자유롭게 변경할 수 있습니다.</span>
+      </div>
+      <div class="hs-insp-sec">
         <div class="hs-insp-title">현재 슬라이드 유형</div>
         <div style="font-size:13.5px;font-weight:800;color:#0f172a;">${esc(def.name)}</div>
-        <button type="button" class="hs-btn" style="justify-content:center;" onclick="NewtHtmlSlides.openLayoutPicker('convert')">레이아웃 유형 바꾸기 (16종)</button>
+        <button type="button" class="hs-btn" style="justify-content:center;" onclick="NewtHtmlSlides.openLayoutPicker('convert')">레이아웃 유형 바꾸기 (30종)</button>
       </div>
-
       <div class="hs-insp-sec">
-        <div class="hs-insp-title">슬라이드 배경 스타일</div>
+        <div class="hs-insp-title">배경 · 전환 효과</div>
         <div class="hs-seg">
           <button type="button" class="${sl.variant !== 'inverted' ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('variant','default')">기본</button>
           <button type="button" class="${sl.variant === 'inverted' ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('variant','inverted')">강조 다크</button>
         </div>
-        <div class="hs-insp-title" style="margin-top:6px;">전환 효과</div>
-        <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('transition', this.value)">
-          <option value="fade" ${sl.transition === 'fade' ? 'selected' : ''}>페이드</option>
-          <option value="slide" ${sl.transition === 'slide' ? 'selected' : ''}>밀어내기</option>
-          <option value="zoom" ${sl.transition === 'zoom' ? 'selected' : ''}>확대</option>
-          <option value="none" ${sl.transition === 'none' ? 'selected' : ''}>없음</option>
+        <div class="hs-insp-row">
+          <label class="hs-insp-lbl" style="margin:0;white-space:nowrap;">직접 배경색</label>
+          <input type="color" class="hs-insp-color" style="flex:1;" value="${sl.customBg && sl.customBg.startsWith('#') ? sl.customBg : '#ffffff'}" onchange="NewtHtmlSlides.setSlideCustomBg(this.value)"/>
+          <button type="button" class="hs-btn" style="height:28px;font-size:11px;" onclick="NewtHtmlSlides.setSlideCustomBg('')">기본</button>
+        </div>
+        <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('transition',this.value)">
+          <option value="fade" ${sl.transition === 'fade' ? 'selected' : ''}>전환: 페이드</option>
+          <option value="slide" ${sl.transition === 'slide' ? 'selected' : ''}>전환: 밀어내기</option>
+          <option value="zoom" ${sl.transition === 'zoom' ? 'selected' : ''}>전환: 확대</option>
+          <option value="none" ${sl.transition === 'none' ? 'selected' : ''}>전환: 없음</option>
         </select>
       </div>
-
       ${contextual}
-
       <div class="hs-insp-sec">
         <div class="hs-insp-title">덱 공통 설정</div>
-        <label style="font-size:11px;font-weight:600;color:#475569;">바닥글 텍스트</label>
-        <input class="hs-insp-input" value="${esc(state.deck?.footer || '')}" placeholder="예: 전략기획팀 · 대외비" onchange="NewtHtmlSlides.setDeckFooter(this.value)"/>
+        <input class="hs-insp-input" value="${esc(state.deck?.footer || '')}" placeholder="바닥글 텍스트" onchange="NewtHtmlSlides.setDeckFooter(this.value)"/>
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#334155;cursor:pointer;">
           <input type="checkbox" ${state.deck?.showNumbers !== false ? 'checked' : ''} onchange="NewtHtmlSlides.setShowNumbers(this.checked)"/>
           슬라이드 번호 표시
@@ -588,16 +1004,261 @@
     renderStage();
     renderInspector();
     renderStatusBar();
+    syncRibbonValues();
     requestAnimationFrame(() => fitStageAndThumbs());
   }
 
-  /* ==================== ACTIONS ==================== */
+  /* ==================== FREEFORM & UNIFIED STYLING API ==================== */
+  function addFreeItem(type, opts = {}) {
+    if (!state.initialized) init();
+    const sl = currentSlide();
+    if (!sl) return;
+    if (type === 'image') { triggerFreeImageUpload(false); return; }
+    if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
+    pushUndo();
+    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const offset = (sl.freeItems.length % 5) * 20;
+    const base = {
+      id: uid('fi'), type, x: 340 + offset, y: 200 + offset, rotate: 0, opacity: 1,
+      fontFamily: "'Pretendard','Malgun Gothic',sans-serif",
+    };
+    let item;
+    if (type === 'text') {
+      item = { ...base, w: 360, h: 78, text: '여기에 텍스트를 입력하세요', fontSize: 26, color: sl.variant === 'inverted' ? theme.invText : theme.text, bg: 'transparent', bold: true, align: 'left', valign: 'middle' };
+    } else if (type === 'rect') {
+      item = { ...base, w: 280, h: 150, text: '사각형 도형', fontSize: 20, color: '#ffffff', bg: theme.primary, bold: true, align: 'center', valign: 'middle', borderRadius: 4, borderWidth: 0, borderColor: theme.accent };
+    } else if (type === 'roundRect') {
+      item = { ...base, w: 300, h: 150, text: '둥근 사각형', fontSize: 20, color: '#0f172a', bg: '#eef2ff', bold: true, align: 'center', valign: 'middle', borderRadius: 18, borderWidth: 2, borderColor: '#4f46e5' };
+    } else if (type === 'circle') {
+      item = { ...base, w: 170, h: 170, text: '핵심', fontSize: 24, color: '#ffffff', bg: '#4f46e5', bold: true, align: 'center', valign: 'middle', borderWidth: 0, borderColor: '#312e81' };
+    } else if (type === 'arrow') {
+      item = { ...base, w: 230, h: 86, text: '핵심 단계', fontSize: 17, color: '#ffffff', bg: '#2563eb', bold: true, align: 'center', borderWidth: 0, borderColor: '#1d4ed8' };
+    } else if (type === 'line') {
+      item = { ...base, w: 420, h: 20, borderWidth: 4, borderColor: theme.accent || '#4f46e5', color: theme.accent || '#4f46e5' };
+    } else if (type === 'callout') {
+      item = { ...base, w: 320, h: 130, text: '강조 코멘트를 입력하세요', fontSize: 18, color: '#1e293b', bg: '#fef3c7', bold: false, align: 'left', valign: 'middle', borderRadius: 14, borderWidth: 2, borderColor: '#f59e0b' };
+    } else if (type === 'chart') {
+      item = {
+        ...base, x: 320 + offset, y: 150 + offset, w: 540, h: 320,
+        chartType: opts.chartType || 'bar',
+        chartTitle: '자유 그래프 (우측에서 데이터 수정)',
+        labels: ['1Q', '2Q', '3Q', '4Q'],
+        values: [38, 62, 54, 88],
+        unit: '',
+        bg: theme.surface || '#ffffff', borderColor: theme.border || '#cbd5e1', borderWidth: 1, borderRadius: 14,
+      };
+    } else {
+      return;
+    }
+    sl.freeItems.push(item);
+    state.selectedTarget = { kind: 'free', id: item.id };
+    saveState();
+    renderAll();
+    toast('개체가 추가되었습니다. 드래그하여 이동·크기를 조절하세요.');
+  }
+
+  function triggerFreeImageUpload(replaceCurrent = false) {
+    state.replaceFreeImageId = replaceCurrent && state.selectedTarget?.kind === 'free' ? state.selectedTarget.id : null;
+    document.getElementById('hsFreeImgInput')?.click();
+  }
+
+  function applyStyleProp(prop, val) {
+    if (!state.selectedTarget) {
+      toast('편집할 텍스트나 도형을 먼저 클릭하세요.');
+      return;
+    }
+    pushUndo();
+    if (state.selectedTarget.kind === 'free') {
+      const it = getSelectedFree();
+      if (!it) return;
+      it[prop] = val;
+      if (it.type === 'line' && (prop === 'color' || prop === 'bg')) it.borderColor = val;
+    } else {
+      const st = ensureBindStyleObj(state.selectedTarget.path);
+      if (!st) return;
+      st[prop] = val;
+    }
+    saveState();
+    renderAll();
+  }
+
+  function nudgeFontSize(delta) {
+    if (!state.selectedTarget) { toast('텍스트나 도형을 먼저 클릭하세요.'); return; }
+    let cur = 22;
+    if (state.selectedTarget.kind === 'free') {
+      cur = getSelectedFree()?.fontSize || 20;
+    } else {
+      const st = currentSlide()?.elStyles?.[state.selectedTarget.path];
+      if (st?.fontSize) cur = st.fontSize;
+      else {
+        const node = document.querySelector(`#hsStageSizer [data-bind="${CSS.escape(state.selectedTarget.path)}"]`);
+        if (node) cur = parseFloat(getComputedStyle(node).fontSize) || 24;
+      }
+    }
+    applyStyleProp('fontSize', Math.max(10, Math.min(96, Math.round(cur + delta))));
+  }
+
+  function toggleStyleFlag(flag) {
+    if (!state.selectedTarget) { toast('편집할 텍스트나 도형을 먼저 클릭하세요.'); return; }
+    pushUndo();
+    if (state.selectedTarget.kind === 'free') {
+      const it = getSelectedFree();
+      if (!it) return;
+      it[flag] = !it[flag];
+    } else {
+      const st = ensureBindStyleObj(state.selectedTarget.path);
+      if (!st) return;
+      st[flag] = !st[flag];
+    }
+    saveState();
+    renderAll();
+  }
+
+  function updateFreeProp(prop, val) {
+    const it = getSelectedFree();
+    if (!it) return;
+    pushUndo();
+    it[prop] = val;
+    saveState();
+    renderAll();
+  }
+
+  function updateFreeChartCsv(field, csvStr) {
+    const it = getSelectedFree();
+    if (!it || it.type !== 'chart') return;
+    pushUndo();
+    const parts = String(csvStr || '').split(',').map((s) => s.trim()).filter(Boolean);
+    it[field] = field === 'values' ? parts.map((v) => parseFloat(v) || 0) : parts;
+    saveState();
+    renderAll();
+  }
+
+  function reorderSelectedFree(dir) {
+    const sl = currentSlide();
+    if (!sl || state.selectedTarget?.kind !== 'free' || !Array.isArray(sl.freeItems)) return;
+    const idx = sl.freeItems.findIndex((x) => x.id === state.selectedTarget.id);
+    if (idx === -1) return;
+    pushUndo();
+    const [item] = sl.freeItems.splice(idx, 1);
+    if (dir === 'front') sl.freeItems.push(item);
+    else if (dir === 'back') sl.freeItems.unshift(item);
+    else if (dir === 'forward') sl.freeItems.splice(Math.min(sl.freeItems.length, idx + 1), 0, item);
+    else sl.freeItems.splice(Math.max(0, idx - 1), 0, item);
+    saveState();
+    renderAll();
+  }
+
+  function alignSelectedFree(edge) {
+    const it = getSelectedFree();
+    if (!it) { toast('정렬할 자유 개체를 먼저 클릭하세요.'); return; }
+    pushUndo();
+    if (edge === 'left') it.x = 60;
+    else if (edge === 'center') it.x = Math.round((1280 - (it.w || 200)) / 2);
+    else if (edge === 'right') it.x = Math.max(0, 1280 - (it.w || 200) - 60);
+    else if (edge === 'top') it.y = 50;
+    else if (edge === 'middle') it.y = Math.round((720 - (it.h || 80)) / 2);
+    else if (edge === 'bottom') it.y = Math.max(0, 720 - (it.h || 80) - 50);
+    saveState();
+    renderAll();
+  }
+
+  function nudgeSelectedTarget(dx, dy) {
+    if (!state.selectedTarget) return;
+    pushUndo();
+    if (state.selectedTarget.kind === 'free') {
+      const it = getSelectedFree();
+      if (!it) return;
+      it.x = Math.round((it.x || 0) + dx);
+      it.y = Math.round((it.y || 0) + dy);
+    } else {
+      const st = ensureBindStyleObj(state.selectedTarget.path);
+      if (!st) return;
+      st.dx = Math.round((st.dx || 0) + dx);
+      st.dy = Math.round((st.dy || 0) + dy);
+    }
+    saveState();
+    renderAll();
+  }
+
+  function copySelectedFree() {
+    const it = getSelectedFree();
+    if (!it) return;
+    state.clipboardFree = JSON.parse(JSON.stringify(it));
+    toast('개체가 복사되었습니다.');
+  }
+
+  function cutSelectedFree() {
+    copySelectedFree();
+    deleteSelectedFree();
+  }
+
+  function pasteFreeItem() {
+    if (!state.clipboardFree) return;
+    const sl = currentSlide();
+    if (!sl) return;
+    if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
+    pushUndo();
+    const clone = JSON.parse(JSON.stringify(state.clipboardFree));
+    clone.id = uid('fi');
+    clone.x = (clone.x || 100) + 26;
+    clone.y = (clone.y || 100) + 26;
+    sl.freeItems.push(clone);
+    state.selectedTarget = { kind: 'free', id: clone.id };
+    saveState();
+    renderAll();
+  }
+
+  function duplicateSelectedFree() {
+    if (state.selectedTarget?.kind !== 'free') { duplicateSlide(); return; }
+    copySelectedFree();
+    pasteFreeItem();
+  }
+
+  function deleteSelectedFree() {
+    const sl = currentSlide();
+    if (!sl || state.selectedTarget?.kind !== 'free' || !Array.isArray(sl.freeItems)) {
+      toast('삭제할 자유 개체를 선택하세요.');
+      return;
+    }
+    pushUndo();
+    sl.freeItems = sl.freeItems.filter((x) => x.id !== state.selectedTarget.id);
+    state.selectedTarget = null;
+    saveState();
+    renderAll();
+  }
+
+  function resetSelectedBindStyle() {
+    const sl = currentSlide();
+    if (!sl || state.selectedTarget?.kind !== 'bind' || !sl.elStyles) return;
+    pushUndo();
+    delete sl.elStyles[state.selectedTarget.path];
+    saveState();
+    renderAll();
+    toast('선택 요소의 위치와 서식이 초기화되었습니다.');
+  }
+
+  function setSlideCustomBg(val) {
+    const sl = currentSlide();
+    if (!sl) return;
+    pushUndo();
+    if (val) sl.customBg = val;
+    else delete sl.customBg;
+    saveState();
+    renderAll();
+  }
+
+  function clearSelection() {
+    state.selectedTarget = null;
+    renderAll();
+  }
+
+  /* ==================== SLIDE & DECK ACTIONS ==================== */
   function openLayoutPicker(mode = 'add') {
     if (!state.initialized) init();
     ensureModals();
     state.pickerMode = mode;
     const title = document.getElementById('hsPickerTitle');
-    if (title) title.textContent = mode === 'convert' ? '현재 슬라이드 레이아웃 변경 (16종)' : '새 슬라이드 유형 선택 (16종)';
+    if (title) title.textContent = mode === 'convert' ? '현재 슬라이드 레이아웃 변경 (30종)' : '새 슬라이드 레이아웃 선택 (30종)';
     renderPickerModal();
     document.getElementById('hsPickerModal')?.classList.add('open');
   }
@@ -609,9 +1270,7 @@
     catBar.innerHTML = C().CATEGORIES.map((cat) =>
       `<button type="button" class="hs-cat-pill${state.pickerCat === cat ? ' active' : ''}" onclick="NewtHtmlSlides._setPickerCat('${esc(cat)}')">${esc(cat)}</button>`
     ).join('');
-    const list = state.pickerCat === '전체'
-      ? C().SLIDE_TYPES
-      : C().SLIDE_TYPES.filter((t) => t.category === state.pickerCat);
+    const list = state.pickerCat === '전체' ? C().SLIDE_TYPES : C().SLIDE_TYPES.filter((t) => t.category === state.pickerCat);
     grid.innerHTML = list.map((t) => `
       <button type="button" class="hs-picker-card" onclick="NewtHtmlSlides._pickLayout('${t.id}')">
         ${t.wireframeSvg}
@@ -620,16 +1279,8 @@
       </button>`).join('');
   }
 
-  function _setPickerCat(cat) {
-    state.pickerCat = cat;
-    renderPickerModal();
-  }
-
-  function _pickLayout(typeId) {
-    closeModals();
-    if (state.pickerMode === 'convert') convertSlideType(typeId);
-    else addSlide(typeId);
-  }
+  function _setPickerCat(cat) { state.pickerCat = cat; renderPickerModal(); }
+  function _pickLayout(typeId) { closeModals(); if (state.pickerMode === 'convert') convertSlideType(typeId); else addSlide(typeId); }
 
   function addSlide(typeId = 'three_col') {
     if (!state.initialized) init();
@@ -637,6 +1288,7 @@
     const s = C().createSlide(typeId);
     state.deck.slides.splice(state.currentIdx + 1, 0, s);
     state.currentIdx++;
+    state.selectedTarget = null;
     saveState();
     renderAll();
     toast(`'${C().getTypeDef(typeId).name}' 슬라이드가 추가되었습니다.`);
@@ -650,9 +1302,13 @@
     next.id = old.id;
     if (old.title) next.title = old.title;
     if (old.subtitle) next.subtitle = old.subtitle;
+    if (old.kicker) next.kicker = old.kicker;
     if (old.notes) next.notes = old.notes;
+    if (old.customBg) next.customBg = old.customBg;
+    if (Array.isArray(old.freeItems)) next.freeItems = old.freeItems;
     next.transition = old.transition || next.transition;
     state.deck.slides[state.currentIdx] = next;
+    state.selectedTarget = null;
     saveState();
     renderAll();
     toast(`'${C().getTypeDef(typeId).name}' 레이아웃으로 변경되었습니다.`);
@@ -674,9 +1330,10 @@
     if (!sl) return;
     pushUndo();
     const clone = JSON.parse(JSON.stringify(sl));
-    clone.id = `sl_${Date.now()}`;
+    clone.id = uid('sl');
     state.deck.slides.splice(state.currentIdx + 1, 0, clone);
     state.currentIdx++;
+    state.selectedTarget = null;
     saveState();
     renderAll();
   }
@@ -686,6 +1343,7 @@
     pushUndo();
     state.deck.slides.splice(state.currentIdx, 1);
     state.currentIdx = Math.max(0, state.currentIdx - 1);
+    state.selectedTarget = null;
     saveState();
     renderAll();
   }
@@ -705,33 +1363,10 @@
     updateSlideField('variant', sl.variant === 'inverted' ? 'default' : 'inverted');
   }
 
-  function setDeckFooter(val) {
-    state.deck.footer = val;
-    saveState();
-    renderAll();
-  }
-
-  function setShowNumbers(flag) {
-    state.deck.showNumbers = Boolean(flag);
-    saveState();
-    renderAll();
-  }
-
-  function setNotes(val) {
-    const sl = currentSlide();
-    if (!sl) return;
-    sl.notes = val;
-    saveState();
-  }
-
-  function updateSlideField(field, val) {
-    const sl = currentSlide();
-    if (!sl) return;
-    pushUndo();
-    sl[field] = val;
-    saveState();
-    renderAll();
-  }
+  function setDeckFooter(val) { state.deck.footer = val; saveState(); renderAll(); }
+  function setShowNumbers(flag) { state.deck.showNumbers = Boolean(flag); saveState(); renderAll(); }
+  function setNotes(val) { const sl = currentSlide(); if (sl) { sl.notes = val; saveState(); } }
+  function updateSlideField(field, val) { const sl = currentSlide(); if (!sl) return; pushUndo(); sl[field] = val; saveState(); renderAll(); }
 
   function updateChartCsv(field, csvStr) {
     const sl = currentSlide();
@@ -740,9 +1375,24 @@
     const parts = String(csvStr || '').split(',').map((s) => s.trim()).filter(Boolean);
     sl[field] = field === 'values' ? parts.map((v) => parseFloat(v) || 0) : parts;
     saveState();
-    renderStage();
-    renderRail();
-    fitStageAndThumbs();
+    renderStage(); renderRail(); fitStageAndThumbs();
+  }
+
+  function updateDualChart(sideKey, prop, val) {
+    const sl = currentSlide(); if (!sl) return;
+    pushUndo();
+    if (!sl[sideKey]) sl[sideKey] = { chartType: 'bar', chartTitle: '그래프', labels: ['A', 'B', 'C'], values: [20, 40, 30] };
+    sl[sideKey][prop] = val;
+    saveState(); renderAll();
+  }
+
+  function updateDualChartCsv(sideKey, field, csvStr) {
+    const sl = currentSlide(); if (!sl) return;
+    pushUndo();
+    if (!sl[sideKey]) sl[sideKey] = { chartType: 'bar', chartTitle: '그래프', labels: [], values: [] };
+    const parts = String(csvStr || '').split(',').map((s) => s.trim()).filter(Boolean);
+    sl[sideKey][field] = field === 'values' ? parts.map((v) => parseFloat(v) || 0) : parts;
+    saveState(); renderAll();
   }
 
   function modTable(action) {
@@ -752,16 +1402,9 @@
     const cols = sl.headers.length || 3;
     if (action === 'addRow') sl.rows.push(new Array(cols).fill('내용'));
     else if (action === 'delRow' && sl.rows.length > 1) sl.rows.pop();
-    else if (action === 'addCol') {
-      sl.headers.push(`항목 ${cols + 1}`);
-      sl.rows.forEach((r) => r.push('-'));
-    } else if (action === 'delCol' && cols > 2) {
-      sl.headers.pop();
-      sl.rows.forEach((r) => r.pop());
-      if (sl.highlightCol >= sl.headers.length) sl.highlightCol = -1;
-    }
-    saveState();
-    renderAll();
+    else if (action === 'addCol') { sl.headers.push(`항목 ${cols + 1}`); sl.rows.forEach((r) => r.push('-')); }
+    else if (action === 'delCol' && cols > 2) { sl.headers.pop(); sl.rows.forEach((r) => r.pop()); if (sl.highlightCol >= sl.headers.length) sl.highlightCol = -1; }
+    saveState(); renderAll();
   }
 
   function modList(field, op) {
@@ -776,14 +1419,10 @@
       else if (field === 'steps' && sl[field].length < 5) sl[field].push({ num: n, title: `단계 ${n}`, desc: '실행 내용' });
       else if (field === 'milestones' && sl[field].length < 5) sl[field].push({ date: `${sl[field].length + 1}Q`, title: '새 단계', desc: '산출물' });
       else if (field === 'tasks' && sl[field].length < 7) sl[field].push({ task: '새 실행 과제', owner: '담당팀', due: '03.15', status: '예정' });
-    } else if (op === 'del' && sl[field].length > 1) {
-      sl[field].pop();
-    }
-    saveState();
-    renderAll();
+    } else if (op === 'del' && sl[field].length > 1) sl[field].pop();
+    saveState(); renderAll();
   }
 
-  /* ==================== TEMPLATES & RESET ==================== */
   function openTemplateModal() {
     if (!state.initialized) init();
     ensureModals();
@@ -793,9 +1432,7 @@
         const th = C().THEMES[tpl.theme] || C().THEMES.navy;
         return `<button type="button" class="hs-tpl-card" onclick="NewtHtmlSlides.applyTemplate('${tpl.id}')">
           <div class="hs-tpl-swatch" style="background:linear-gradient(90deg,${th.primary},${th.accent});"></div>
-          <strong>${esc(tpl.name)}</strong>
-          <p>${esc(tpl.desc)}</p>
-        </button>`;
+          <strong>${esc(tpl.name)}</strong><p>${esc(tpl.desc)}</p></button>`;
       }).join('');
     }
     document.getElementById('hsTemplateModal')?.classList.add('open');
@@ -807,11 +1444,10 @@
     pushUndo();
     state.deck = tpl.build();
     state.currentIdx = 0;
+    state.selectedTarget = null;
     const ti = document.getElementById('docTitleInput');
     if (ti) ti.value = state.deck.title;
-    saveState();
-    closeModals();
-    renderAll();
+    saveState(); closeModals(); renderAll();
     toast(`'${tpl.name}' 템플릿이 적용되었습니다.`);
   }
 
@@ -819,20 +1455,16 @@
     if (!confirm('현재 HTML 슬라이드를 초기화하고 새 프레젠테이션을 만드시겠습니까?')) return;
     pushUndo();
     state.deck = {
-      title: '새_HTML_프레젠테이션',
-      theme: 'navy',
-      footer: 'NewtOffice HTML Slides',
-      showNumbers: true,
+      title: '새_HTML_프레젠테이션', theme: 'navy', footer: 'NewtOffice HTML Slides', showNumbers: true,
       slides: [C().createSlide('cover'), C().createSlide('agenda'), C().createSlide('closing')],
     };
     state.currentIdx = 0;
+    state.selectedTarget = null;
     const ti = document.getElementById('docTitleInput');
     if (ti) ti.value = state.deck.title;
-    saveState();
-    renderAll();
+    saveState(); renderAll();
   }
 
-  /* ==================== EXPORT / IMPORT ==================== */
   function getStandaloneHtml() {
     if (!state.initialized) init();
     const ti = document.getElementById('docTitleInput');
@@ -844,14 +1476,8 @@
     const html = getStandaloneHtml();
     const title = (state.deck?.title || 'presentation').trim() || 'presentation';
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    if (typeof root.triggerBlobDownload === 'function') {
-      root.triggerBlobDownload(blob, `${title}.html`);
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${title}.html`;
-      a.click();
-    }
+    if (typeof root.triggerBlobDownload === 'function') root.triggerBlobDownload(blob, `${title}.html`);
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${title}.html`; a.click(); }
     toast(`'${title}.html' 단일 파일 저장 완료! (오프라인 발표·재편집 가능)`);
   }
 
@@ -865,18 +1491,16 @@
       pushUndo();
       state.deck = parsed;
       state.currentIdx = 0;
+      state.selectedTarget = null;
       const ti = document.getElementById('docTitleInput');
       if (ti) ti.value = parsed.title || fallbackTitle || 'HTML_슬라이드';
-      saveState();
-      renderAll();
+      saveState(); renderAll();
       toast(`HTML 슬라이드 '${ti?.value || '덱'}' (${parsed.slides.length}장) 열기 완료!`);
       return true;
-    } catch (_) {
-      return false;
-    }
+    } catch (_) { return false; }
   }
 
-  /* ==================== AI DECK GENERATOR & CONVERTERS ==================== */
+  /* ==================== AI GENERATOR ==================== */
   function openAiModal(prefill = '') {
     if (!state.initialized) init();
     ensureModals();
@@ -888,50 +1512,35 @@
     if (st) st.textContent = '';
     document.getElementById('hsAiModal')?.classList.add('open');
   }
-
   function setAiEngine(eng) {
     state.aiEngine = eng === 'agy' ? 'agy' : 'fast';
     document.getElementById('hsAiEngFast')?.classList.toggle('active', state.aiEngine === 'fast');
     document.getElementById('hsAiEngAgy')?.classList.toggle('active', state.aiEngine === 'agy');
   }
-
   function loadSourceFromWord() {
     const ed = document.getElementById('wordPageEditor');
     const txt = (ed?.innerText || '').trim().slice(0, 10000);
     if (!txt) { toast('Word 문서에 내용이 없습니다.'); return; }
-    const ta = document.getElementById('hsAiPrompt');
-    if (ta) ta.value = `아래 Word 보고서를 핵심 발표용 HTML 슬라이드로 재구성해 주세요:\n\n${txt}`;
+    document.getElementById('hsAiPrompt').value = `아래 Word 보고서를 핵심 발표용 HTML 슬라이드로 재구성해 주세요:\n\n${txt}`;
     toast('Word 본문을 불러왔습니다.');
   }
-
   function loadSourceFromExcel() {
     if (typeof excelSheets === 'undefined' || !excelSheets.length) { toast('Excel 시트가 없습니다.'); return; }
     const sh = excelSheets[typeof activeSheetIdx !== 'undefined' ? activeSheetIdx : 0] || excelSheets[0];
     const lines = [];
     for (let r = 0; r < Math.min(sh.rows || 30, 30); r++) {
-      const row = [];
-      let any = false;
+      const row = []; let any = false;
       for (let c = 0; c < Math.min(sh.cols || 10, 10); c++) {
         const val = typeof formatDisplayValue === 'function' ? formatDisplayValue(sh, r, c) : (sh.cells[`${r},${c}`]?.raw || '');
-        if (val) any = true;
-        row.push(val);
+        if (val) any = true; row.push(val);
       }
       if (any) lines.push(row.join(' | '));
     }
-    const ta = document.getElementById('hsAiPrompt');
-    if (ta) ta.value = `아래 Excel 표(${sh.name}) 데이터를 분석해 KPI·차트·비교표 슬라이드로 구성해 주세요:\n\n${lines.join('\n')}`;
+    document.getElementById('hsAiPrompt').value = `아래 Excel 표(${sh.name}) 데이터를 KPI·차트·비교표 슬라이드로 구성해 주세요:\n\n${lines.join('\n')}`;
     toast(`Excel '${sh.name}' 표 데이터를 불러왔습니다.`);
   }
-
-  function convertFromWord() {
-    openAiModal();
-    loadSourceFromWord();
-  }
-
-  function convertFromExcel() {
-    openAiModal();
-    loadSourceFromExcel();
-  }
+  function convertFromWord() { openAiModal(); loadSourceFromWord(); }
+  function convertFromExcel() { openAiModal(); loadSourceFromExcel(); }
 
   async function runAiGenerate() {
     const prompt = (document.getElementById('hsAiPrompt')?.value || '').trim();
@@ -945,34 +1554,22 @@
     if (status) status.textContent = 'AI가 슬라이드 구성과 차트·표 데이터를 설계 중입니다 (약 10~25초)...';
     try {
       const res = await root.OfficeHubAPI.apiFetch('/api/office/slides-generate', {
-        method: 'POST',
-        body: JSON.stringify({ prompt, slide_count: count, theme, engine: state.aiEngine }),
+        method: 'POST', body: JSON.stringify({ prompt, slide_count: count, theme, engine: state.aiEngine }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       pushUndo();
-      state.deck = {
-        title: data.title || 'AI 프레젠테이션',
-        theme: data.theme || theme,
-        footer: data.title || 'NewtOffice HTML Slides',
-        showNumbers: true,
-        slides: data.slides,
-      };
-      state.currentIdx = 0;
-      const ti = document.getElementById('docTitleInput');
-      if (ti) ti.value = state.deck.title;
-      saveState();
-      closeModals();
-      renderAll();
+      state.deck = { title: data.title || 'AI 프레젠테이션', theme: data.theme || theme, footer: data.title || 'NewtOffice HTML Slides', showNumbers: true, slides: data.slides };
+      state.currentIdx = 0; state.selectedTarget = null;
+      const ti = document.getElementById('docTitleInput'); if (ti) ti.value = state.deck.title;
+      saveState(); closeModals(); renderAll();
       toast(`AI 슬라이드 ${data.slides.length}장 생성 완료!`);
     } catch (err) {
       if (status) status.textContent = `생성 실패: ${err.message}`;
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    } finally { if (btn) btn.disabled = false; }
   }
 
-  /* ==================== FULLSCREEN PRESENTER ==================== */
+  /* ==================== PRESENTER ==================== */
   function startPresentation(fromStart = false) {
     if (!state.initialized) init();
     ensureModals();
@@ -980,39 +1577,30 @@
     state.presStartTs = Date.now();
     clearInterval(state.presTimerId);
     state.presTimerId = setInterval(() => {
-      const el = document.getElementById('hsPresTimer');
-      if (!el) return;
+      const el = document.getElementById('hsPresTimer'); if (!el) return;
       const sec = Math.floor((Date.now() - state.presStartTs) / 1000);
       el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
     }, 1000);
     const pres = document.getElementById('hsPresenter');
-    pres?.classList.add('open');
-    pres?.requestFullscreen?.().catch(() => {});
+    pres?.classList.add('open'); pres?.requestFullscreen?.().catch(() => {});
     renderPresenterSlide();
   }
-
   function closePresentation() {
-    clearInterval(state.presTimerId);
-    state.presTimerId = null;
-    state.presLaser = false;
-    const pres = document.getElementById('hsPresenter');
-    pres?.classList.remove('open', 'laser-on');
+    clearInterval(state.presTimerId); state.presTimerId = null; state.presLaser = false;
+    document.getElementById('hsPresenter')?.classList.remove('open', 'laser-on');
     document.getElementById('hsPresOverview')?.classList.remove('open');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   }
-
   function stepPres(delta) {
     const next = state.presIdx + delta;
     if (next < 0 || next >= state.deck.slides.length) return;
-    state.presIdx = next;
-    renderPresenterSlide();
+    state.presIdx = next; renderPresenterSlide();
   }
-
   function renderPresenterSlide() {
     const stage = document.getElementById('hsPresStage');
     const sl = state.deck.slides[state.presIdx];
     if (!stage || !sl) return;
-    stage.innerHTML = R().renderSlideHtml(sl, state.deck, state.presIdx, state.deck.slides.length, false);
+    stage.innerHTML = R().renderSlideHtml(sl, state.deck, state.presIdx, state.deck.slides.length, false, null);
     const slideEl = stage.querySelector('.ns-slide');
     const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
     if (slideEl) slideEl.style.transform = `scale(${scale})`;
@@ -1021,29 +1609,17 @@
     document.getElementById('hsPresProgress').style.width = `${((state.presIdx + 1) / total) * 100}%`;
     document.getElementById('hsPresNotes').textContent = `노트: ${sl.notes || '발표자 노트가 없습니다.'}`;
   }
-
-  function togglePresNotes() {
-    state.presNotesOpen = !state.presNotesOpen;
-    document.getElementById('hsPresNotes')?.classList.toggle('open', state.presNotesOpen);
-  }
-
-  function togglePresLaser() {
-    state.presLaser = !state.presLaser;
-    document.getElementById('hsPresenter')?.classList.toggle('laser-on', state.presLaser);
-  }
-
+  function togglePresNotes() { state.presNotesOpen = !state.presNotesOpen; document.getElementById('hsPresNotes')?.classList.toggle('open', state.presNotesOpen); }
+  function togglePresLaser() { state.presLaser = !state.presLaser; document.getElementById('hsPresenter')?.classList.toggle('laser-on', state.presLaser); }
   function togglePresOverview() {
-    const ov = document.getElementById('hsPresOverview');
-    if (!ov) return;
-    ov.classList.toggle('open');
-    if (!ov.classList.contains('open')) return;
-    const grid = document.getElementById('hsPresOvGrid');
-    grid.innerHTML = '';
+    const ov = document.getElementById('hsPresOverview'); if (!ov) return;
+    ov.classList.toggle('open'); if (!ov.classList.contains('open')) return;
+    const grid = document.getElementById('hsPresOvGrid'); grid.innerHTML = '';
     const total = state.deck.slides.length;
     state.deck.slides.forEach((s, i) => {
       const card = document.createElement('div');
       card.className = `hs-pres-ov-item${i === state.presIdx ? ' cur' : ''}`;
-      card.innerHTML = R().renderSlideHtml(s, state.deck, i, total, false);
+      card.innerHTML = R().renderSlideHtml(s, state.deck, i, total, false, null);
       card.onclick = () => { state.presIdx = i; ov.classList.remove('open'); renderPresenterSlide(); };
       grid.appendChild(card);
     });
@@ -1056,54 +1632,27 @@
   }
 
   root.NewtHtmlSlides = {
-    init,
-    onEnterMode,
-    setExternalZoom,
-    undo,
-    redo,
-    openLayoutPicker,
-    openTemplateModal,
-    openAiModal,
-    closeModals,
-    addSlide,
-    convertSlideType,
-    moveSlide,
-    duplicateSlide,
-    deleteSlide,
-    setTheme,
-    toggleCurrentVariant,
-    setDeckFooter,
-    setShowNumbers,
-    setNotes,
-    updateSlideField,
-    updateChartCsv,
-    modTable,
-    modList,
-    applyTemplate,
-    createNewDeck,
-    getStandaloneHtml,
-    exportHtml,
-    importHtmlString,
-    setAiEngine,
-    loadSourceFromWord,
-    loadSourceFromExcel,
-    convertFromWord,
-    convertFromExcel,
-    runAiGenerate,
-    startPresentation,
-    closePresentation,
-    stepPres,
-    togglePresNotes,
-    togglePresLaser,
-    togglePresOverview,
-    _setPickerCat,
-    _pickLayout,
+    init, onEnterMode, setExternalZoom, undo, redo,
+    openLayoutPicker, openTemplateModal, openAiModal, closeModals,
+    addSlide, convertSlideType, moveSlide, duplicateSlide, deleteSlide,
+    setTheme, toggleCurrentVariant, setSlideCustomBg, setDeckFooter, setShowNumbers, setNotes,
+    updateSlideField, updateChartCsv, updateDualChart, updateDualChartCsv, modTable, modList, applyTemplate, createNewDeck,
+    addFreeItem, triggerFreeImageUpload, applyStyleProp, nudgeFontSize, toggleStyleFlag,
+    updateFreeProp, updateFreeChartCsv, reorderSelectedFree, alignSelectedFree,
+    copySelectedFree, cutSelectedFree, pasteFreeItem, duplicateSelectedFree, deleteSelectedFree,
+    resetSelectedBindStyle, clearSelection,
+    getStandaloneHtml, exportHtml, importHtmlString,
+    setAiEngine, loadSourceFromWord, loadSourceFromExcel, convertFromWord, convertFromExcel, runAiGenerate,
+    startPresentation, closePresentation, stepPres, togglePresNotes, togglePresLaser, togglePresOverview,
+    _setPickerCat, _pickLayout,
     _getState: () => ({
       title: state.deck?.title || '',
       theme: state.deck?.theme || 'navy',
       slideCount: state.deck?.slides?.length || 0,
       currentIdx: state.currentIdx,
       currentType: currentSlide()?.type || '',
+      freeCount: (currentSlide()?.freeItems || []).length,
+      selectedTarget: state.selectedTarget,
     }),
   };
 })(typeof window !== 'undefined' ? window : globalThis);

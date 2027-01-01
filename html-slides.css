@@ -551,6 +551,55 @@
 .hs-presenter.laser-on .hs-laser-dot { display: block; }
 
 /* Responsive Mobile Layout */
+@media (min-width: 901px) {
+  body.theme-slides:not(.ribbon-collapsed) #view-slides .hs-toolbar {
+    display: none;
+  }
+}
+
+.ns-bind-selected {
+  outline: 2px dashed #4f46e5 !important;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.ns-bind-drag-pill {
+  position: absolute;
+  z-index: 45;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: move;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.hs-insp-color {
+  width: 100%;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.hs-insp-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  display: block;
+  margin-bottom: 3px;
+}
+
 @media (max-width: 900px) {
   .hs-body { flex-direction: column; }
   .hs-inspector { display: none; }

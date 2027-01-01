@@ -11,11 +11,11 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=20270101v26" />
-  <link rel="stylesheet" href="mobile.css?v=20270101v26" />
-  <link rel="stylesheet" href="draft-planner.css?v=20270101v26" />
-  <link rel="stylesheet" href="pdf-studio.css?v=20270101v26" />
-  <link rel="stylesheet" href="html-slides.css?v=20270101v26" />
+  <link rel="stylesheet" href="style.css?v=20270101v27" />
+  <link rel="stylesheet" href="mobile.css?v=20270101v27" />
+  <link rel="stylesheet" href="draft-planner.css?v=20270101v27" />
+  <link rel="stylesheet" href="pdf-studio.css?v=20270101v27" />
+  <link rel="stylesheet" href="html-slides.css?v=20270101v27" />
 </head>
 <body class="theme-excel">
 
@@ -1549,9 +1549,19 @@
           <div class="r-group">
             <div class="r-controls">
               <div class="r-stack">
-                <button class="r-small-row-btn" onclick="NewtHtmlSlides.undo()">↶ 실행 취소</button>
-                <button class="r-small-row-btn" onclick="NewtHtmlSlides.redo()">↷ 다시 실행</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.undo()" title="실행 취소 (Ctrl+Z)">↶ 취소</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.redo()" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
               </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.copySelectedFree()" title="복사 (Ctrl+C)">📄 복사</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.pasteFreeItem()" title="붙여넣기 (Ctrl+V)">📋 붙여넣기</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.duplicateSelectedFree()" title="복제 (Ctrl+D)">⧉ 복제</button>
+              </div>
+            </div>
+            <div class="r-group-title">클립보드</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
               <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.openLayoutPicker('add')">
                 <span class="r-big-icon">➕</span>
                 <span>새 슬라이드</span>
@@ -1560,46 +1570,88 @@
                 <span class="r-big-icon">⊞</span>
                 <span>레이아웃</span>
               </button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.openAiModal()">
-                <span class="r-big-icon">✨</span>
-                <span>AI 덱 생성</span>
-              </button>
-            </div>
-            <div class="r-group-title">슬라이드 · AI</div>
-          </div>
-          <div class="r-group">
-            <div class="r-controls">
-              <button class="r-big-btn" onclick="NewtHtmlSlides.openTemplateModal()">
-                <span class="r-big-icon">📑</span>
-                <span>템플릿</span>
-              </button>
               <div class="r-stack">
                 <button class="r-small-row-btn" onclick="NewtHtmlSlides.duplicateSlide()">⧉ 복제</button>
                 <button class="r-small-row-btn" onclick="NewtHtmlSlides.deleteSlide()">🗑 삭제</button>
-              </div>
-              <div class="r-stack">
-                <button class="r-small-row-btn" onclick="NewtHtmlSlides.moveSlide(-1)">▲ 위로</button>
-                <button class="r-small-row-btn" onclick="NewtHtmlSlides.moveSlide(1)">▼ 아래로</button>
+                <div class="r-row">
+                  <button class="r-icon-btn" onclick="NewtHtmlSlides.moveSlide(-1)" title="슬라이드 위로" style="height:20px;">▲</button>
+                  <button class="r-icon-btn" onclick="NewtHtmlSlides.moveSlide(1)" title="슬라이드 아래로" style="height:20px;">▼</button>
+                </div>
               </div>
             </div>
-            <div class="r-group-title">구성 · 정리</div>
+            <div class="r-group-title">슬라이드 (30종)</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls-col">
+              <div class="r-row">
+                <select id="hsRibbonFont" class="r-select font-select" style="width:108px;" title="글자체" onchange="NewtHtmlSlides.applyStyleProp('fontFamily', this.value)">
+                  <option value="'Pretendard','Malgun Gothic',sans-serif">Pretendard</option>
+                  <option value="'Malgun Gothic',sans-serif">맑은 고딕</option>
+                  <option value="'Batang',serif">바탕체</option>
+                  <option value="Arial,sans-serif">Arial</option>
+                  <option value="Consolas,monospace">Consolas</option>
+                </select>
+                <select id="hsRibbonFontSize" class="r-select size-select" title="글자 크기 (px)" onchange="NewtHtmlSlides.applyStyleProp('fontSize', Number(this.value))">
+                  <option value="14">14</option><option value="16">16</option><option value="18">18</option><option value="20" selected>20</option><option value="24">24</option><option value="28">28</option><option value="32">32</option><option value="40">40</option><option value="48">48</option><option value="64">64</option>
+                </select>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.nudgeFontSize(4)" title="글자 크게">A▲</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.nudgeFontSize(-4)" title="글자 작게">A▼</button>
+              </div>
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.toggleStyleFlag('bold')" title="굵게"><b>B</b></button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.toggleStyleFlag('italic')" title="기울임"><i>I</i></button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.toggleStyleFlag('underline')" title="밑줄"><u>U</u></button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.toggleStyleFlag('strike')" title="취소선"><s>S</s></button>
+                <span class="r-mini-sep"></span>
+                <label class="r-color-btn" title="글자 색"><span class="r-color-glyph" style="font-weight:800;color:#4f46e5;">A</span><input type="color" value="#0f172a" onchange="NewtHtmlSlides.applyStyleProp('color', this.value)"/></label>
+                <label class="r-color-btn" title="채우기 / 배경 색"><span class="r-color-glyph">🪣</span><input type="color" value="#eef2ff" onchange="NewtHtmlSlides.applyStyleProp('bg', this.value)"/></label>
+                <button class="r-wide-btn" onclick="NewtHtmlSlides.applyStyleProp('bg', 'transparent')">투명</button>
+              </div>
+            </div>
+            <div class="r-group-title">글꼴 · 색상</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls-col">
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.applyStyleProp('align','left')" title="왼쪽 맞춤">⫷</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.applyStyleProp('align','center')" title="가운데 맞춤">⫸</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.applyStyleProp('align','right')" title="오른쪽 맞춤">⫹</button>
+              </div>
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.applyStyleProp('valign','top')" title="위쪽 맞춤">⤒</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.applyStyleProp('valign','middle')" title="세로 중앙">↕</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.applyStyleProp('valign','bottom')" title="아래쪽 맞춤">⤓</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.alignSelectedFree('center')" title="캔버스 가로 중앙">↔</button>
+              </div>
+            </div>
+            <div class="r-group-title">단락 · 정렬</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls-col">
+              <div class="r-row">
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('text')" title="텍스트 상자 추가"><b>T</b></button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('rect')" title="사각형 도형">▭</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('circle')" title="원 / 타원">◯</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')" title="화살표">➔</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('line')" title="직선">―</button>
+                <button class="r-icon-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})" title="자유 그래프">📊</button>
+              </div>
+              <div class="r-row">
+                <label class="r-color-btn" title="테두리 색"><span class="r-color-glyph">▢</span><input type="color" value="#4f46e5" onchange="NewtHtmlSlides.updateFreeProp('borderColor', this.value); NewtHtmlSlides.updateFreeProp('borderWidth', 2)"/></label>
+                <button class="r-wide-btn" onclick="NewtHtmlSlides.reorderSelectedFree('front')">앞으로</button>
+                <button class="r-wide-btn" onclick="NewtHtmlSlides.reorderSelectedFree('back')">뒤로</button>
+                <button class="r-icon-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.deleteSelectedFree()" title="선택 개체 삭제">🗑</button>
+              </div>
+            </div>
+            <div class="r-group-title">개체 · 도형 · 그래프</div>
           </div>
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(false)">
-                <span class="r-big-icon">▶️</span>
-                <span>발표(F5)</span>
-              </button>
-              <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.exportHtml()">
-                <span class="r-big-icon">💾</span>
-                <span>.html 저장</span>
-              </button>
-              <button class="r-big-btn" onclick="window.open('./slides.html','_blank')">
-                <span class="r-big-icon">↗</span>
-                <span>독립 창</span>
-              </button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.openAiModal()"><span class="r-big-icon">✨</span><span>AI 생성</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(false)"><span class="r-big-icon">▶️</span><span>발표(F5)</span></button>
+              <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.exportHtml()"><span class="r-big-icon">💾</span><span>.html 저장</span></button>
             </div>
-            <div class="r-group-title">발표 · 내보내기</div>
+            <div class="r-group-title">AI · 발표 · 저장</div>
           </div>
         </div>
 
@@ -1607,17 +1659,34 @@
         <div class="ribbon-panel" data-rpanel="insert">
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('exec_summary')"><span class="r-big-icon">▤</span><span>임원 요약</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('kpi')"><span class="r-big-icon">％</span><span>KPI 지표</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('chart')"><span class="r-big-icon">📊</span><span>차트</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('table')"><span class="r-big-icon">▦</span><span>비교표</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('two_col')"><span class="r-big-icon">◫</span><span>2단 비교</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('swot')"><span class="r-big-icon">⊞</span><span>SWOT</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('process')"><span class="r-big-icon">→</span><span>프로세스</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('timeline')"><span class="r-big-icon">⋯</span><span>타임라인</span></button>
-              <button class="r-big-btn" onclick="NewtHtmlSlides.openLayoutPicker('add')"><span class="r-big-icon">＋</span><span>16종 전체</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('text')"><span class="r-big-icon">T</span><span>텍스트 상자</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('rect')"><span class="r-big-icon">▭</span><span>사각형</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('roundRect')"><span class="r-big-icon">▢</span><span>둥근 사각</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('circle')"><span class="r-big-icon">◯</span><span>원 / 배지</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('arrow')"><span class="r-big-icon">➔</span><span>화살표</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('line')"><span class="r-big-icon">―</span><span>직선</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('callout')"><span class="r-big-icon">💬</span><span>말풍선</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('image')"><span class="r-big-icon">🖼️</span><span>그림 삽입</span></button>
             </div>
-            <div class="r-group-title">슬라이드 유형 빠른 추가</div>
+            <div class="r-group-title">자유 개체 (드래그 · 크기 · 회전)</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})"><span class="r-big-icon">📊</span><span>막대</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'hbar'})"><span class="r-big-icon">▤</span><span>가로막대</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'line'})"><span class="r-big-icon">📈</span><span>꺾은선</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'donut'})"><span class="r-big-icon">◔</span><span>도넛</span></button>
+            </div>
+            <div class="r-group-title">자유 그래프</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('blank')"><span class="r-big-icon">⬜</span><span>빈 캔버스</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('bento')"><span class="r-big-icon">⊞</span><span>벤토 그리드</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('dual_chart')"><span class="r-big-icon">◫</span><span>2중 그래프</span></button>
+              <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.openLayoutPicker('add')"><span class="r-big-icon">＋</span><span>30종 전체</span></button>
+            </div>
+            <div class="r-group-title">레이아웃 추가</div>
           </div>
         </div>
 
@@ -1632,8 +1701,14 @@
               <button class="ppt-theme-swatch" style="background:#9a3412;color:#fff7ed;" onclick="NewtHtmlSlides.setTheme('coral')">코랄</button>
               <button class="ppt-theme-swatch" style="background:#faf8f4;color:#292524;" onclick="NewtHtmlSlides.setTheme('sand')">웜 샌드</button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.toggleCurrentVariant()"><span class="r-big-icon">◐</span><span>강조 반전</span></button>
+              <label class="r-color-btn" style="height:50px;flex-direction:column;padding:4px 8px;border:1px solid #cbd5e1;" title="현재 슬라이드 배경 직접 지정">
+                <span style="font-size:11px;font-weight:600;">배경색</span>
+                <input type="color" value="#ffffff" onchange="NewtHtmlSlides.setSlideCustomBg(this.value)"/>
+              </label>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.setSlideCustomBg('')"><span class="r-big-icon">↺</span><span>배경 복원</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.resetSelectedBindStyle()"><span class="r-big-icon">⌫</span><span>서식 초기화</span></button>
             </div>
-            <div class="r-group-title">테마 및 강조 스타일</div>
+            <div class="r-group-title">테마 및 배경 설정</div>
           </div>
         </div>
 
@@ -1641,11 +1716,12 @@
         <div class="ribbon-panel" data-rpanel="special">
           <div class="r-group">
             <div class="r-controls">
-              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(true)"><span class="r-big-icon">⏮</span><span>처음부터</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(true)"><span class="r-big-icon">⏮</span><span>처음부터(F5)</span></button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(false)"><span class="r-big-icon">▶</span><span>현재부터</span></button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.convertFromWord()"><span class="r-big-icon">W</span><span>Word→슬라이드</span></button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.convertFromExcel()"><span class="r-big-icon">X</span><span>Excel→슬라이드</span></button>
               <button class="r-big-btn" onclick="NewtHtmlSlides.openTemplateModal()"><span class="r-big-icon">📑</span><span>템플릿 갤러리</span></button>
+              <button class="r-big-btn" onclick="window.open('./slides.html','_blank')"><span class="r-big-icon">↗</span><span>독립 창</span></button>
             </div>
             <div class="r-group-title">발표 · 문서 변환</div>
           </div>
@@ -1969,15 +2045,15 @@
   <div id="officeMobileSuiteRoot"></div>
 
   <!-- Main Instant App Script -->
-  <script src="xlsx-style.js?v=20270101v26"></script>
-  <script src="docx-style.js?v=20270101v26"></script>
-  <script src="app.js?v=20270101v26"></script>
-  <script src="draft-planner.js?v=20270101v26"></script>
-  <script src="pdf-studio.js?v=20270101v26"></script>
-  <script src="html-slides-catalog.js?v=20270101v26"></script>
-  <script src="html-slides-renderer.js?v=20270101v26b"></script>
-  <script src="html-slides.js?v=20270101v26"></script>
-  <script src="office-ai.js?v=20270101v26"></script>
+  <script src="xlsx-style.js?v=20270101v27"></script>
+  <script src="docx-style.js?v=20270101v27"></script>
+  <script src="app.js?v=20270101v27"></script>
+  <script src="draft-planner.js?v=20270101v27"></script>
+  <script src="pdf-studio.js?v=20270101v27"></script>
+  <script src="html-slides-catalog.js?v=20270101v27"></script>
+  <script src="html-slides-renderer.js?v=20270101v27"></script>
+  <script src="html-slides.js?v=20270101v27"></script>
+  <script src="office-ai.js?v=20270101v27"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>

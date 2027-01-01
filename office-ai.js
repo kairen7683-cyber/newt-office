@@ -2454,7 +2454,14 @@
     if (activeMode === 'slides') {
       if (titleEl) titleEl.textContent = 'HTML 슬라이드 도구';
       body.appendChild(el('div', {}, [
-        el('div', { className: 'fmt-section-title', textContent: '슬라이드 · AI' }),
+        el('div', { className: 'fmt-section-title', textContent: '자유 개체 추가 · 서식' }),
+        el('div', { className: 'fmt-grid' }, [
+          makeFmtBtn('type', '텍스트 상자', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('text'); }),
+          makeFmtBtn('box', '도형', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('roundRect'); }),
+          makeFmtBtn('arrowRight', '화살표', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('arrow'); }),
+          makeFmtBtn('barChart', '그래프', () => { closeModal(); window.NewtHtmlSlides?.addFreeItem('chart', { chartType: 'bar' }); }),
+        ]),
+        el('div', { className: 'fmt-section-title', style: 'margin-top:8px;', textContent: '슬라이드 · AI' }),
         el('div', { className: 'fmt-grid' }, [
           makeFmtBtn('plus', '새 슬라이드', () => { closeModal(); window.NewtHtmlSlides?.openLayoutPicker('add'); }),
           makeFmtBtn('layers', '레이아웃', () => { closeModal(); window.NewtHtmlSlides?.openLayoutPicker('convert'); }),
@@ -2879,7 +2886,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v26';
+        const key = 'newtoffice_sw_reloaded_v27';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');

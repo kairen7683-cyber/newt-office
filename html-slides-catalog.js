@@ -123,7 +123,7 @@
     return `<svg viewBox="0 0 120 68" class="ns-wf-svg" aria-hidden="true">${inner}</svg>`;
   }
 
-  const CATEGORIES = ['전체', '도입 · 구조', '핵심 요약 · 데이터', '비교 · 전략', '공정 · 로드맵 · 실행'];
+  const CATEGORIES = ['전체', '기본 · 자유', '도입 · 구조', '데이터 · 차트', '비교 · 카드 · 전략', '시각 · 프로세스 · 소개'];
 
   const SLIDE_TYPES = [
     {
@@ -187,7 +187,7 @@
     {
       id: 'exec_summary',
       name: '임원 요약',
-      category: '핵심 요약 · 데이터',
+      category: '데이터 · 차트',
       desc: '상단 핵심 결론 + 3개 근거 카드',
       wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="19" width="100" height="14" rx="3" fill="currentColor" opacity="0.28"/><rect x="10" y="38" width="30" height="22" rx="3" fill="currentColor" opacity="0.14"/><rect x="45" y="38" width="30" height="22" rx="3" fill="currentColor" opacity="0.14"/><rect x="80" y="38" width="30" height="22" rx="3" fill="currentColor" opacity="0.14"/>'),
       createDefault: () => ({
@@ -210,7 +210,7 @@
     {
       id: 'kpi',
       name: 'KPI 핵심 지표',
-      category: '핵심 요약 · 데이터',
+      category: '데이터 · 차트',
       desc: '4열 대형 숫자 카드 + 증감 배지',
       wireframeSvg: wf('<rect x="10" y="8" width="40" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="36" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="62" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="88" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="10" y="52" width="100" height="9" rx="3" fill="currentColor" opacity="0.22"/>'),
       createDefault: () => ({
@@ -234,7 +234,7 @@
     {
       id: 'chart',
       name: '차트 + 인사이트',
-      category: '핵심 요약 · 데이터',
+      category: '데이터 · 차트',
       desc: 'SVG 막대·가로막대·꺾은선·도넛 차트',
       wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="60" height="40" rx="3" fill="currentColor" opacity="0.1"/><rect x="18" y="40" width="8" height="14" rx="1" fill="currentColor" opacity="0.65"/><rect x="30" y="30" width="8" height="24" rx="1" fill="currentColor" opacity="0.85"/><rect x="42" y="35" width="8" height="19" rx="1" fill="currentColor" opacity="0.65"/><rect x="54" y="26" width="8" height="28" rx="1" fill="currentColor" opacity="0.9"/><rect x="76" y="20" width="34" height="11" rx="2" fill="currentColor" opacity="0.16"/><rect x="76" y="34" width="34" height="11" rx="2" fill="currentColor" opacity="0.16"/><rect x="76" y="48" width="34" height="11" rx="2" fill="currentColor" opacity="0.16"/>'),
       createDefault: () => ({
@@ -261,7 +261,7 @@
     {
       id: 'table',
       name: '비교표 / 테이블',
-      category: '핵심 요약 · 데이터',
+      category: '데이터 · 차트',
       desc: '추천 열 강조가 가능한 인라인 편집 표',
       wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="100" height="8" rx="2" fill="currentColor" opacity="0.6"/><rect x="10" y="31" width="100" height="8" rx="1" fill="currentColor" opacity="0.12"/><rect x="10" y="41" width="100" height="8" rx="1" fill="currentColor" opacity="0.18"/><rect x="10" y="51" width="100" height="8" rx="1" fill="currentColor" opacity="0.12"/>'),
       createDefault: () => ({
@@ -288,7 +288,7 @@
     {
       id: 'two_col',
       name: '2단 비교 (As-Is / To-Be)',
-      category: '비교 · 전략',
+      category: '비교 · 카드 · 전략',
       desc: '좌우 대비 카드 + 하단 핵심 결론',
       wireframeSvg: wf('<rect x="10" y="8" width="46" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="47" height="29" rx="3" fill="currentColor" opacity="0.14"/><rect x="63" y="20" width="47" height="29" rx="3" fill="currentColor" opacity="0.24"/><rect x="10" y="53" width="100" height="8" rx="3" fill="currentColor" opacity="0.18"/>'),
       createDefault: () => ({
@@ -322,7 +322,7 @@
     {
       id: 'three_col',
       name: '3열 핵심 카드',
-      category: '비교 · 전략',
+      category: '비교 · 카드 · 전략',
       desc: '번호 배지·설명·하이라이트 수치 3열',
       wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="45" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="80" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.16"/>'),
       createDefault: () => ({
@@ -344,7 +344,7 @@
     {
       id: 'swot',
       name: '2×2 매트릭스 (SWOT)',
-      category: '비교 · 전략',
+      category: '비교 · 카드 · 전략',
       desc: 'SWOT 또는 중요/긴급 4분면 분석',
       wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="48" height="19" rx="3" fill="currentColor" opacity="0.22"/><rect x="62" y="20" width="48" height="19" rx="3" fill="currentColor" opacity="0.14"/><rect x="10" y="42" width="48" height="19" rx="3" fill="currentColor" opacity="0.18"/><rect x="62" y="42" width="48" height="19" rx="3" fill="currentColor" opacity="0.12"/>'),
       createDefault: () => ({
@@ -367,7 +367,7 @@
     {
       id: 'quote',
       name: '핵심 메시지 / 인용구',
-      category: '비교 · 전략',
+      category: '도입 · 구조',
       desc: '큰 임팩트 문구와 근거 지표 2개',
       wireframeSvg: wf('<rect x="14" y="16" width="12" height="10" rx="2" fill="currentColor" opacity="0.45"/><rect x="14" y="30" width="90" height="7" rx="2" fill="currentColor" opacity="0.85"/><rect x="14" y="40" width="66" height="6" rx="2" fill="currentColor" opacity="0.65"/><rect x="14" y="53" width="32" height="6" rx="2" fill="currentColor" opacity="0.25"/><rect x="54" y="53" width="32" height="6" rx="2" fill="currentColor" opacity="0.25"/>'),
       createDefault: () => ({
@@ -389,7 +389,7 @@
     {
       id: 'process',
       name: '프로세스 플로우',
-      category: '공정 · 로드맵 · 실행',
+      category: '시각 · 프로세스 · 소개',
       desc: '단계별 화살표 연결 (SmartArt 대체)',
       wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="8" y="24" width="22" height="30" rx="3" fill="currentColor" opacity="0.2"/><path d="M32 39h3" stroke="currentColor" stroke-width="2"/><rect x="37" y="24" width="22" height="30" rx="3" fill="currentColor" opacity="0.2"/><path d="M61 39h3" stroke="currentColor" stroke-width="2"/><rect x="66" y="24" width="22" height="30" rx="3" fill="currentColor" opacity="0.2"/><path d="M90 39h3" stroke="currentColor" stroke-width="2"/><rect x="95" y="24" width="18" height="30" rx="3" fill="currentColor" opacity="0.2"/>'),
       createDefault: () => ({
@@ -412,7 +412,7 @@
     {
       id: 'timeline',
       name: '로드맵 / 타임라인',
-      category: '공정 · 로드맵 · 실행',
+      category: '시각 · 프로세스 · 소개',
       desc: '가로 마일스톤 트랙 (4~5분기)',
       wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><line x1="14" y1="31" x2="106" y2="31" stroke="currentColor" stroke-width="2.5" opacity="0.45"/><circle cx="22" cy="31" r="4" fill="currentColor"/><circle cx="48" cy="31" r="4" fill="currentColor"/><circle cx="74" cy="31" r="4" fill="currentColor"/><circle cx="100" cy="31" r="4" fill="currentColor"/><rect x="12" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/><rect x="38" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/><rect x="64" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/><rect x="90" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/>'),
       createDefault: () => ({
@@ -435,7 +435,7 @@
     {
       id: 'checklist',
       name: '실행 과제 / 체크리스트',
-      category: '공정 · 로드맵 · 실행',
+      category: '시각 · 프로세스 · 소개',
       desc: '담당자·기한·클릭 가능한 상태 배지',
       wireframeSvg: wf('<rect x="10" y="8" width="46" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="100" height="8" rx="2" fill="currentColor" opacity="0.16"/><rect x="10" y="31" width="100" height="8" rx="2" fill="currentColor" opacity="0.12"/><rect x="10" y="42" width="100" height="8" rx="2" fill="currentColor" opacity="0.16"/><rect x="10" y="53" width="100" height="8" rx="2" fill="currentColor" opacity="0.12"/>'),
       createDefault: () => ({
@@ -458,7 +458,7 @@
     {
       id: 'image_split',
       name: '이미지 + 설명 분할',
-      category: '공정 · 로드맵 · 실행',
+      category: '시각 · 프로세스 · 소개',
       desc: '좌/우 이미지 업로드 + 핵심 포인트',
       wireframeSvg: wf('<rect x="10" y="10" width="46" height="48" rx="3" fill="currentColor" opacity="0.18"/><circle cx="24" cy="24" r="4" fill="currentColor" opacity="0.5"/><path d="M14 50l14-14 10 9 8-7 6 12z" fill="currentColor" opacity="0.45"/><rect x="64" y="14" width="44" height="7" rx="2" fill="currentColor" opacity="0.85"/><rect x="64" y="27" width="40" height="4" rx="2" fill="currentColor" opacity="0.45"/><rect x="64" y="36" width="38" height="4" rx="2" fill="currentColor" opacity="0.45"/><rect x="64" y="45" width="34" height="4" rx="2" fill="currentColor" opacity="0.45"/>'),
       createDefault: () => ({
@@ -497,6 +497,263 @@
         actions: ['승인 요청: 1분기 파일럿 예산 집행 확정', '다음 회의: 2주 후 중간 점검 리뷰'],
         contact: '문의: 전략기획팀 · NewtOffice HTML Slides',
         notes: '발표를 마무리하며 즉시 의사결정이 필요한 사항을 한 번 더 상기시킵니다.',
+      }),
+    },
+    /* ==================== 14 NEW STYLE-AGNOSTIC LAYOUTS (TOTAL 30) ==================== */
+    {
+      id: 'blank',
+      name: '빈 캔버스 (자유 배치)',
+      category: '기본 · 자유',
+      desc: '아무 제약 없이 텍스트·도형·그래프를 자유 배치',
+      wireframeSvg: wf('<rect x="8" y="8" width="104" height="52" rx="4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.55"/><text x="60" y="38" font-size="11" text-anchor="middle" fill="currentColor" opacity="0.55">FREE CANVAS</text>'),
+      createDefault: () => ({
+        id: uid(), type: 'blank', variant: 'default', transition: 'fade',
+        notes: '리본 메뉴에서 텍스트 상자, 도형, 그래프, 이미지를 자유롭게 올려 꾸미세요.',
+      }),
+    },
+    {
+      id: 'title_body',
+      name: '제목 + 자유 본문',
+      category: '기본 · 자유',
+      desc: '강의·메모·보고서 어디에나 쓰는 범용 레이아웃',
+      wireframeSvg: wf('<rect x="10" y="8" width="60" height="7" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="21" width="100" height="39" rx="3" fill="currentColor" opacity="0.12"/><rect x="16" y="28" width="84" height="4" rx="2" fill="currentColor" opacity="0.4"/><rect x="16" y="37" width="76" height="4" rx="2" fill="currentColor" opacity="0.35"/><rect x="16" y="46" width="64" height="4" rx="2" fill="currentColor" opacity="0.3"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'title_body', variant: 'default', transition: 'fade',
+        kicker: 'NOTE / CONTENT',
+        title: '핵심 내용 정리',
+        subtitle: '클릭해서 자유롭게 문장을 수정하거나 도형·그래프를 추가하세요.',
+        body: '• 첫 번째 핵심 포인트를 간결하고 명확하게 작성하세요.\n\n• 배경 설명, 수치 근거, 또는 참고해야 할 제약 조건을 자유롭게 정리할 수 있습니다.\n\n• 상단 리본 메뉴에서 글자체·크기·색상 변경과 자유 개체 삽입이 모두 가능합니다.',
+        notes: '범용 텍스트 슬라이드입니다.',
+      }),
+    },
+    {
+      id: 'two_col_text',
+      name: '2단 자유 칼럼',
+      category: '기본 · 자유',
+      desc: '매거진·리포트 스타일 좌/우 2열 본문',
+      wireframeSvg: wf('<rect x="10" y="8" width="52" height="7" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="22" width="46" height="38" rx="3" fill="currentColor" opacity="0.14"/><rect x="64" y="22" width="46" height="38" rx="3" fill="currentColor" opacity="0.14"/><rect x="16" y="28" width="28" height="4" rx="1.5" fill="currentColor" opacity="0.65"/><rect x="70" y="28" width="28" height="4" rx="1.5" fill="currentColor" opacity="0.65"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'two_col_text', variant: 'default', transition: 'fade',
+        kicker: 'EDITORIAL LAYOUT',
+        title: '배경 및 주요 시사점',
+        subtitle: '좌우 2개 칼럼으로 맥락과 결론을 분리해 가독성을 높입니다.',
+        leftHeading: '현황 및 문제 정의',
+        leftBody: '복잡한 데이터를 한 페이지에 나열하기보다 핵심 맥락과 원인을 먼저 정리해 청중의 이해를 돕습니다.\n\n주요 이해관계자 인터뷰와 실측 결과를 기반으로 핵심 이슈 3가지를 도출했습니다.',
+        rightHeading: '해결 방향 및 제안',
+        rightBody: '단기 실행 가능한 개선 과제부터 우선 착수하고, 중장기 구조 개편은 단계별 검증을 거쳐 확산합니다.\n\n실행 과정에서 예상되는 리스크는 월간 점검 회의를 통해 관리합니다.',
+        notes: '좌우 두 영역의 균형을 맞추어 간결하게 작성합니다.',
+      }),
+    },
+    {
+      id: 'big_number',
+      name: '초대형 숫자 히어로',
+      category: '데이터 · 차트',
+      desc: '단 하나의 압도적 핵심 수치 + 근거 2개',
+      wireframeSvg: wf('<rect x="10" y="10" width="38" height="5" rx="2" fill="currentColor" opacity="0.5"/><text x="10" y="42" font-size="24" font-weight="900" fill="currentColor" opacity="0.85">98%</text><rect x="68" y="18" width="42" height="16" rx="3" fill="currentColor" opacity="0.16"/><rect x="68" y="38" width="42" height="16" rx="3" fill="currentColor" opacity="0.16"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'big_number', variant: 'inverted', transition: 'zoom',
+        kicker: 'HEADLINE STAT',
+        bigValue: '98.4%',
+        bigLabel: '고객 만족도 및 목표 달성률',
+        headline: '신규 프로세스 도입 이후 재작업과 문의 건수가 절반 이하로 감소했습니다.',
+        subStats: [
+          { value: '4.2시간', label: '월평균 작업 시간 절감' },
+          { value: '12개 부서', label: '표준화 적용 완료 조직' },
+        ],
+        notes: '가장 강조하고 싶은 단일 성과 지표를 각인시킵니다.',
+      }),
+    },
+    {
+      id: 'dual_chart',
+      name: '2중 그래프 비교',
+      category: '데이터 · 차트',
+      desc: '좌/우 2개의 독립 SVG 차트 나란히 비교',
+      wireframeSvg: wf('<rect x="10" y="8" width="46" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="47" height="40" rx="3" fill="currentColor" opacity="0.12"/><rect x="18" y="36" width="7" height="16" fill="currentColor" opacity="0.7"/><rect x="29" y="28" width="7" height="24" fill="currentColor" opacity="0.85"/><rect x="40" y="32" width="7" height="20" fill="currentColor" opacity="0.65"/><rect x="63" y="20" width="47" height="40" rx="3" fill="currentColor" opacity="0.12"/><circle cx="86.5" cy="40" r="12" fill="none" stroke="currentColor" stroke-width="5" opacity="0.75"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'dual_chart', variant: 'default', transition: 'fade',
+        kicker: 'DUAL ANALYTICS',
+        title: '추세 및 비중 동시 비교',
+        subtitle: '좌측·우측 그래프 유형과 데이터를 각각 따로 수정할 수 있습니다.',
+        leftChart: { chartType: 'bar', chartTitle: '분기별 추이 (백만원)', labels: ['1Q', '2Q', '3Q', '4Q'], values: [120, 165, 210, 260], unit: '' },
+        rightChart: { chartType: 'donut', chartTitle: '비용 구성 비중 (%)', labels: ['인건비', '인프라', '마케팅', '기타'], values: [42, 26, 20, 12], unit: '%' },
+        notes: '규모 추이와 구성 비중을 한 화면에 비교해 설득력을 높입니다.',
+      }),
+    },
+    {
+      id: 'funnel',
+      name: '퍼널 / 단계 전환율',
+      category: '데이터 · 차트',
+      desc: '4단계 유입·수율·전환 흐름 막대 시각화',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="14" y="20" width="92" height="8" rx="4" fill="currentColor" opacity="0.85"/><rect x="24" y="31" width="72" height="8" rx="4" fill="currentColor" opacity="0.65"/><rect x="34" y="42" width="52" height="8" rx="4" fill="currentColor" opacity="0.45"/><rect x="44" y="53" width="32" height="8" rx="4" fill="currentColor" opacity="0.32"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'funnel', variant: 'default', transition: 'slide',
+        kicker: 'CONVERSION FUNNEL',
+        title: '단계별 전환 퍼널 분석',
+        subtitle: '각 단계의 규모와 직전 단계 대비 유지율을 한눈에 점검합니다.',
+        stages: [
+          { label: '1단계 · 초기 리드 / 투입', value: '1,200건', pct: 100, note: '기준 모수' },
+          { label: '2단계 · 1차 검토 통과', value: '780건', pct: 65, note: '전환율 65%' },
+          { label: '3단계 · 실무 검증 / 견적', value: '390건', pct: 33, note: '전환율 50%' },
+          { label: '4단계 · 최종 채택 / 수주', value: '185건', pct: 15, note: '최종 15.4%' },
+        ],
+        notes: '가장 큰 이탈이 발생하는 구간을 짚어 개선 아이디어를 연결하세요.',
+      }),
+    },
+    {
+      id: 'bento',
+      name: '벤토 그리드 (Bento)',
+      category: '비교 · 카드 · 전략',
+      desc: 'Keynote 스타일 비대칭 모던 카드 조합',
+      wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="48" height="40" rx="4" fill="currentColor" opacity="0.28"/><rect x="62" y="20" width="22" height="18" rx="3" fill="currentColor" opacity="0.18"/><rect x="88" y="20" width="22" height="18" rx="3" fill="currentColor" opacity="0.18"/><rect x="62" y="42" width="48" height="18" rx="3" fill="currentColor" opacity="0.22"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'bento', variant: 'default', transition: 'fade',
+        kicker: 'HIGHLIGHTS',
+        title: '핵심 하이라이트 한눈에 보기',
+        subtitle: '주요 성과·지표·특장점을 감각적인 비대칭 카드로 구성했습니다.',
+        heroCard: { badge: 'MAIN FOCUS', stat: '3.2×', title: '생산성 향상', body: '표준 템플릿과 AI 보조 결합으로 기획·작성·보고 전 과정의 속도를 끌어올렸습니다.' },
+        smallLeft: { value: '30종', label: '즉시 선택 가능한 레이아웃' },
+        smallRight: { value: '100%', label: '단일 HTML 오프라인 호환' },
+        wideCard: { title: '원클릭 편집 자유도', body: '텍스트·도형·그래프·색상·글자체·크기·위치를 파워포인트처럼 자유롭게 조정하고 바로 발표할 수 있습니다.' },
+        notes: '발표의 하이라이트나 제품 특징 요약에 매우 잘 어울리는 레이아웃입니다.',
+      }),
+    },
+    {
+      id: 'four_col',
+      name: '4열 균등 카드',
+      category: '비교 · 카드 · 전략',
+      desc: '4가지 원칙·특징·핵심 요소를 깔끔하게 배치',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="22" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="36" y="20" width="22" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="62" y="20" width="22" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="88" y="20" width="22" height="40" rx="3" fill="currentColor" opacity="0.16"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'four_col', variant: 'default', transition: 'fade',
+        kicker: 'FOUR PILLARS',
+        title: '4가지 핵심 원칙',
+        subtitle: '모든 실무 문서와 발표에 공통 적용하는 기준',
+        cards: [
+          { badge: '01', title: '단순함', body: '불필요한 장식을 덜어내고 핵심 결론만 명확히 보여줍니다.' },
+          { badge: '02', title: '정확성', body: '실측 수치와 검증된 데이터 출처를 일관되게 명시합니다.' },
+          { badge: '03', title: '확장성', body: '언제든 도형·표·그래프를 추가해 맞춤 수정할 수 있습니다.' },
+          { badge: '04', title: '공유성', body: '별도 설치 없이 브라우저 파일 1개로 즉시 공유·발표합니다.' },
+        ],
+        notes: '4가지 핵심 가치나 구성 요소를 균등하게 전달할 때 활용합니다.',
+      }),
+    },
+    {
+      id: 'pros_cons',
+      name: '장점 vs 단점 (Pros/Cons)',
+      category: '비교 · 카드 · 전략',
+      desc: '초록(장점) vs 코랄(리스크/유의점) 대비',
+      wireframeSvg: wf('<rect x="10" y="8" width="48" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="48" height="30" rx="3" fill="#10b981" opacity="0.28"/><rect x="62" y="20" width="48" height="30" rx="3" fill="#ef4444" opacity="0.25"/><rect x="10" y="54" width="100" height="7" rx="2" fill="currentColor" opacity="0.2"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'pros_cons', variant: 'default', transition: 'fade',
+        kicker: 'PROS & CONS',
+        title: '도입 장단점 및 리스크 검토',
+        subtitle: '의사결정에 필요한 긍정 요인과 보완 대책 비교',
+        prosTitle: '장점 · 기대 효과 (PROS)',
+        prosItems: [
+          '구독 비용 절감 및 빠른 도입 속도',
+          'HTML 기반으로 어떤 기기에서도 동일한 디자인 유지',
+          'AI 초안 생성과 자유로운 레이아웃 수정 동시 지원',
+        ],
+        consTitle: '유의점 · 리스크 (CONS)',
+        consItems: [
+          '초기 팀 내 사용 가이드 공유 및 적응 기간 필요',
+          '고급 3D 애니메이션 등 데스크톱 전용 기능은 제한',
+          '외부 이미지 사용 시 파일 용량 관리 필요',
+        ],
+        verdict: '종합 판단: 핵심 보고·발표 효율이 크게 상승하므로 1분기 파일럿 도입 후 확산을 권장합니다.',
+        notes: '리스크에 대한 구체적 완화 방안을 함께 설명합니다.',
+      }),
+    },
+    {
+      id: 'pricing',
+      name: '3단 옵션 / 요금 비교',
+      category: '비교 · 카드 · 전략',
+      desc: '중앙 추천안 강조 배지 + 가격/스펙 목록',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="22" width="30" height="38" rx="3" fill="currentColor" opacity="0.14"/><rect x="45" y="17" width="30" height="43" rx="3" fill="currentColor" opacity="0.3"/><rect x="80" y="22" width="30" height="38" rx="3" fill="currentColor" opacity="0.14"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'pricing', variant: 'default', transition: 'fade',
+        kicker: 'OPTIONS & PRICING',
+        title: '추진 옵션 및 예산 비교',
+        subtitle: '목표 범위와 예산 여건에 맞는 최적안을 선택하세요.',
+        plans: [
+          { name: '옵션 A · 기본형', price: '₩1,200만', desc: '핵심 기능 우선 도입', badge: '', recommended: false, features: ['필수 리포트 5종', '단일 부서 파일럿', '기본 교육 1회'] },
+          { name: '옵션 B · 표준형', price: '₩2,400만', desc: '전사 확산 최적 균형안', badge: '추천', recommended: true, features: ['전체 레이아웃 30종', 'AI 자동 생성 연동', '클라우드·권한 통합', '전담 지원 3개월'] },
+          { name: '옵션 C · 확장형', price: '₩4,100만', desc: '맞춤형 고도화 패키지', badge: '', recommended: false, features: ['전용 디자인 시스템', 'ERP·DB 실시간 연동', '맞춤형 보안 감사', '연간 유지보수 포함'] },
+        ],
+        notes: '예산 대비 효용이 가장 높은 중앙 추천안을 기준으로 논의합니다.',
+      }),
+    },
+    {
+      id: 'hero_image',
+      name: '상단 대형 이미지 + 설명',
+      category: '시각 · 프로세스 · 소개',
+      desc: '시원한 와이드 사진과 하단 핵심 요약 바',
+      wireframeSvg: wf('<rect x="10" y="8" width="100" height="34" rx="4" fill="currentColor" opacity="0.2"/><circle cx="28" cy="21" r="4" fill="currentColor" opacity="0.45"/><path d="M16 40l18-14 14 10 12-8 16 12z" fill="currentColor" opacity="0.4"/><rect x="10" y="48" width="52" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="57" width="90" height="4" rx="2" fill="currentColor" opacity="0.4"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'hero_image', variant: 'default', transition: 'fade',
+        kicker: 'VISUAL SHOWCASE',
+        title: '현장 · 제품 와이드 쇼케이스',
+        subtitle: '고해상도 사진, 공정도, 지도, 대시보드 캡처를 화면 가득 배치할 때 적합합니다.',
+        imageUrl: '',
+        caption: '클릭하거나 우측 패널에서 와이드 이미지를 업로드하세요.',
+        notes: '이미지 중심으로 강한 시각적 인상을 남깁니다.',
+      }),
+    },
+    {
+      id: 'photo_grid',
+      name: '3열 이미지 갤러리',
+      category: '시각 · 프로세스 · 소개',
+      desc: '3개의 개별 사진 프레임 + 각각의 제목/캡션',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="30" height="24" rx="3" fill="currentColor" opacity="0.2"/><rect x="45" y="20" width="30" height="24" rx="3" fill="currentColor" opacity="0.2"/><rect x="80" y="20" width="30" height="24" rx="3" fill="currentColor" opacity="0.2"/><rect x="10" y="48" width="24" height="4" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="45" y="48" width="24" height="4" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="80" y="48" width="24" height="4" rx="1.5" fill="currentColor" opacity="0.7"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'photo_grid', variant: 'default', transition: 'fade',
+        kicker: 'GALLERY',
+        title: '주요 사례 · 이미지 갤러리',
+        subtitle: '각 사진 프레임을 클릭해 개별 이미지를 업로드할 수 있습니다.',
+        photos: [
+          { imageUrl: '', title: '사례 01 · 현장 적용', caption: '핵심 설비 및 작업 환경 사진' },
+          { imageUrl: '', title: '사례 02 · 개선 결과', caption: '개선 전후 비교 또는 시제품' },
+          { imageUrl: '', title: '사례 03 · 운영 화면', caption: '모니터링 대시보드 캡처' },
+        ],
+        notes: '사진 3장을 나란히 비교하거나 사례를 소개할 때 유용합니다.',
+      }),
+    },
+    {
+      id: 'team',
+      name: '인물 · 조직 · 역할 소개',
+      category: '시각 · 프로세스 · 소개',
+      desc: '아바타 이니셜·이름·역할·담당 업무 3열 카드',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.14"/><circle cx="25" cy="32" r="6" fill="currentColor" opacity="0.5"/><rect x="45" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.14"/><circle cx="60" cy="32" r="6" fill="currentColor" opacity="0.5"/><rect x="80" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.14"/><circle cx="95" cy="32" r="6" fill="currentColor" opacity="0.5"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'team', variant: 'default', transition: 'fade',
+        kicker: 'PROJECT TEAM',
+        title: '추진 조직 및 핵심 담당자',
+        subtitle: '프로젝트 성공을 이끄는 R&R 구성',
+        members: [
+          { initials: 'PM', name: '홍길동 팀장', role: '총괄 책임 (PM)', bio: '일정·예산·의사결정 총괄 및 이해관계자 조율' },
+          { initials: 'TE', name: '김철수 수석', role: '기술 · 공정 설계', bio: '요구사항 정의, 검증 시나리오 및 기술 리스크 관리' },
+          { initials: 'DA', name: '이영희 매니저', role: '데이터 · 리포팅', bio: '실적 데이터 통합, KPI 시각화 및 결과 보고 담당' },
+        ],
+        notes: '담당자별 연락처나 협업 채널을 덧붙여 안내합니다.',
+      }),
+    },
+    {
+      id: 'faq',
+      name: 'Q&A / 핵심 질문과 답변',
+      category: '시각 · 프로세스 · 소개',
+      desc: '예상 질문 3개와 명확한 답변 카드',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="19" width="100" height="12" rx="3" fill="currentColor" opacity="0.16"/><rect x="10" y="34" width="100" height="12" rx="3" fill="currentColor" opacity="0.16"/><rect x="10" y="49" width="100" height="12" rx="3" fill="currentColor" opacity="0.16"/>'),
+      createDefault: () => ({
+        id: uid(), type: 'faq', variant: 'default', transition: 'fade',
+        kicker: 'FAQ · Q&A',
+        title: '자주 묻는 질문과 답변',
+        subtitle: '검토 과정에서 예상되는 핵심 질문을 미리 정리했습니다.',
+        qas: [
+          { q: '기존 PowerPoint나 Excel 자료도 활용할 수 있나요?', a: '네, NewtOffice 안의 Excel 표나 Word 본문을 AI로 불러와 슬라이드로 변환하거나 직접 복사해 넣을 수 있습니다.' },
+          { q: '발표자 PC에 프로그램 설치가 필요한가요?', a: '아니요. 단일 .html 파일로 저장되므로 크롬·엣지 등 웹 브라우저만 있으면 오프라인에서도 그대로 발표할 수 있습니다.' },
+          { q: '나중에 텍스트나 그래프 수치를 수정할 수 있나요?', a: '네, 저장된 .html 파일 내부에 원본 구조가 함께 담겨 있어 다시 열면 모든 텍스트·도형·그래프를 손실 없이 재편집할 수 있습니다.' },
+        ],
+        notes: '사전 질의응답으로 회의 집중도를 높입니다.',
       }),
     },
   ];
