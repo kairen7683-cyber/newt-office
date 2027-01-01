@@ -1148,7 +1148,9 @@
       const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', pin: '주석 핀 (ⓘ)', shape: '벡터 도형', chart: '자유 그래프', image: '이미지' };
       const curTip = normalizeTipObj(it.tooltip);
       const isShapeEditable = ['shape', 'rect', 'roundRect', 'circle', 'arrow', 'callout', 'line'].includes(it.type);
-      const shapeLabel = it.type === 'shape' && it.shapePreset ? (C().getShapePreset(it.shapePreset).name || '벡터 도형') : (typeNames[it.type] || '자유 개체');
+      const shapeLabel = (it.type === 'shape' && it.shapePreset && it.shapePreset !== 'custom')
+        ? (C().getShapePreset(it.shapePreset).name || '벡터 도형')
+        : (it.type === 'shape' ? '자유 도형' : (typeNames[it.type] || '자유 개체'));
       const shapeControlSec = isShapeEditable ? `
         <div class="hs-insp-sec">
           <div class="hs-insp-title">도형 모양 · 자유 변형</div>
@@ -1927,7 +1929,6 @@
 
   function startVertexDrag(e, it, vIdx, itemEl, skipPushUndo = false) {
     if (!Array.isArray(it.points) || !it.points[vIdx]) return;
-    if (!skipPushUndo) pushUndo();
     state.isPointerDragging = true;
     hideFloatTooltip();
     const scale = Math.max(0.15, state.currentScale || 1);
@@ -1936,7 +1937,14 @@
     const h = Math.max(20, Number(it.h) || 100);
     const ox = Number(it.points[vIdx].x) || 0;
     const oy = Number(it.points[vIdx].y) || 0;
+    let moved = skipPushUndo;
+    let pushed = skipPushUndo;
     const move = (me) => {
+      if (!moved && Math.hypot(me.clientX - sx, me.clientY - sy) > 2) {
+        if (!pushed) { pushUndo(); pushed = true; }
+        moved = true;
+      }
+      if (!moved) return;
       const dxPct = ((me.clientX - sx) / scale / w) * 100;
       const dyPct = ((me.clientY - sy) / scale / h) * 100;
       it.points[vIdx].x = +Math.max(-200, Math.min(300, ox + dxPct)).toFixed(2);
@@ -1947,9 +1955,11 @@
       state.isPointerDragging = false;
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
-      normalizeShapeBounds(it);
-      saveState();
-      renderAll();
+      if (moved) {
+        normalizeShapeBounds(it);
+        saveState();
+        renderAll();
+      }
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
