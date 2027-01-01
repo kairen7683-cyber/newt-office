@@ -16,7 +16,7 @@ const APP_SHELL = [
   './draft-planner.js?v=20270101v26',
   './pdf-studio.js?v=20270101v26',
   './html-slides-catalog.js?v=20270101v26',
-  './html-slides-renderer.js?v=20270101v26',
+  './html-slides-renderer.js?v=20270101v26b',
   './html-slides.js?v=20270101v26',
   './office-ai.js?v=20270101v26',
   './manifest.json',
