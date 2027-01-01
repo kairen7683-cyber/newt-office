@@ -3176,7 +3176,16 @@ function insertWordBlockquote() {
 }
 
 function insertWordPageBreak() {
-  execWordCmd('insertHTML', '<div class="word-manual-page-break" contenteditable="false" style="page-break-before:always;break-before:page;"><span>페이지 나누기</span></div><p><br></p>');
+  const ed = document.getElementById('wordPageEditor');
+  if (!ed) return;
+  const breakHtml = '<div class="word-manual-page-break" contenteditable="false" style="page-break-before:always;break-before:page;"><span>페이지 나누기</span></div><p><br></p>';
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && ed.contains(sel.anchorNode)) {
+    document.execCommand('insertHTML', false, breakHtml);
+  } else {
+    ed.insertAdjacentHTML('beforeend', breakHtml);
+  }
+  saveWordState();
   updateWordPageGuides();
   showToast('페이지 나누기가 삽입되었습니다.');
 }
