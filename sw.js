@@ -1,5 +1,5 @@
-/* NewtOffice AI Service Worker (v28) */
-const CACHE_NAME = 'newtoffice-v28';
+/* NewtOffice AI Service Worker (v28b) */
+const CACHE_NAME = 'newtoffice-v28b';
 const APP_SHELL = [
   './',
   './index.html',
@@ -17,7 +17,7 @@ const APP_SHELL = [
   './pdf-studio.js?v=20270101v28',
   './html-slides-catalog.js?v=20270101v28',
   './html-slides-renderer.js?v=20270101v28',
-  './html-slides.js?v=20270101v28',
+  './html-slides.js?v=20270101v28b',
   './office-ai.js?v=20270101v28',
   './manifest.json',
   './icon.svg',

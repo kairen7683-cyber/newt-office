@@ -548,6 +548,7 @@
   }
 
   function closeModals() {
+    hideFloatTooltip();
     document.querySelectorAll('.hs-modal-backdrop.open').forEach((m) => m.classList.remove('open'));
   }
 
@@ -1572,6 +1573,7 @@
   /* ==================== HOVER TOOLTIP API & MODALS ==================== */
   function updateTooltipConfig(patch) {
     if (!state.initialized) init();
+    hideFloatTooltip();
     pushUndo();
     state.deck.tooltipConfig = Object.assign({}, getTooltipConfig(), patch || {});
     saveState();
@@ -1629,6 +1631,7 @@
   }
 
   function populateTooltipModal(focusEditor) {
+    hideFloatTooltip();
     ensureModals();
     const tcfg = getTooltipConfig();
     const hasSel = Boolean(state.selectedTarget);
@@ -1717,6 +1720,7 @@
 
   function openTooltipManager() {
     if (!state.initialized) init();
+    hideFloatTooltip();
     ensureModals();
     const list = collectDeckTooltips();
     const titleEl = document.getElementById('hsTipListTitle');
@@ -1789,6 +1793,7 @@
   /* ==================== SLIDE & DECK ACTIONS ==================== */
   function openLayoutPicker(mode = 'add') {
     if (!state.initialized) init();
+    hideFloatTooltip();
     ensureModals();
     state.pickerMode = mode;
     const title = document.getElementById('hsPickerTitle');
@@ -1959,6 +1964,7 @@
 
   function openTemplateModal() {
     if (!state.initialized) init();
+    hideFloatTooltip();
     ensureModals();
     const grid = document.getElementById('hsTplGrid');
     if (grid) {
@@ -2037,6 +2043,7 @@
   /* ==================== AI GENERATOR ==================== */
   function openAiModal(prefill = '') {
     if (!state.initialized) init();
+    hideFloatTooltip();
     ensureModals();
     const ta = document.getElementById('hsAiPrompt');
     if (ta && prefill) ta.value = prefill;
