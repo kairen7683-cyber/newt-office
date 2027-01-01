@@ -197,7 +197,7 @@
       const quads = Array.isArray(slide.quadrants) ? slide.quadrants : [];
       return `${headerHtml(slide, editable)}
         <div class="ns-swot-grid">
-          ${quadrants.map((q, qi) => `
+          ${quads.map((q, qi) => `
             <div class="ns-swot-card" style="--sw-col:${esc(q.color || theme.primary)};">
               <div class="ns-swot-head">
                 <span class="ns-swot-key"${bindAttr(`quadrants.${qi}.key`, editable)}>${esc(q.key || '')}</span>
