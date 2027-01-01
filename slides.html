@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>NewtSlides — HTML 프레젠테이션 스튜디오</title>
+  <link rel="stylesheet" href="html-slides.css?v=20270101v26" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Malgun Gothic', sans-serif; }
+    .standalone-bar { height: 44px; background: #4f46e5; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; flex-shrink: 0; }
+    .standalone-bar strong { font-size: 14px; }
+    .standalone-bar input { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); color: #fff; border-radius: 6px; padding: 4px 10px; font-size: 13px; width: 240px; max-width: 45vw; }
+    .standalone-bar a { color: #e0e7ff; text-decoration: none; font-size: 12px; font-weight: 600; }
+    #view-slides { flex: 1; display: flex; min-height: 0; }
+  </style>
+</head>
+<body>
+  <header class="standalone-bar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <strong>NewtSlides</strong>
+      <input id="docTitleInput" value="2027 사업 전략 임원 보고서" aria-label="프레젠테이션 제목" />
+    </div>
+    <a href="./index.html?mode=slides">NewtOffice에서 열기 →</a>
+  </header>
+  <section id="view-slides" class="office-view active"></section>
+  <div id="officeToast" style="position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:8px;font-size:12.5px;display:none;z-index:10010;"></div>
+  <script>
+    window.currentMode = 'slides';
+    window.showToast = (msg) => {
+      const el = document.getElementById('officeToast');
+      el.textContent = msg; el.style.display = 'block';
+      clearTimeout(window.__t); window.__t = setTimeout(() => el.style.display = 'none', 2400);
+    };
+  </script>
+  <script src="html-slides-catalog.js?v=20270101v26"></script>
+  <script src="html-slides-renderer.js?v=20270101v26"></script>
+  <script src="html-slides.js?v=20270101v26"></script>
+  <script>window.addEventListener('DOMContentLoaded', () => window.NewtHtmlSlides.init());</script>
+</body>
+</html>

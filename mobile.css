@@ -46,6 +46,11 @@ body.theme-pdf {
   --no-accent-dark: #9b1c1c;
   --no-accent-soft: #fdecec;
 }
+body.theme-slides {
+  --no-accent: #4f46e5;
+  --no-accent-dark: #3730a3;
+  --no-accent-soft: #eef2ff;
+}
 
 body {
   height: var(--vvh, 100dvh);
@@ -1216,6 +1221,9 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-filter-pill.mode-pdf.active {
   background: #c62828;
 }
+.cloud-filter-pill.mode-slides.active {
+  background: #4f46e5;
+}
 .cloud-doc-list {
   display: flex;
   flex-direction: column;
@@ -1287,6 +1295,7 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-doc-icon.mode-ppt { background: #b7472a; }
 .cloud-doc-icon.mode-draft { background: #1e3a5f; }
 .cloud-doc-icon.mode-pdf { background: #c62828; font-size: 10.5px; letter-spacing: 0.01em; }
+.cloud-doc-icon.mode-slides { background: #4f46e5; font-size: 13px; }
 .cloud-doc-meta {
   min-width: 0;
   flex: 1;
@@ -1324,6 +1333,7 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-mode-pill.mode-ppt { background: #fbeae5; color: #8c341d; }
 .cloud-mode-pill.mode-draft { background: #e7edf5; color: #152b47; }
 .cloud-mode-pill.mode-pdf { background: #fdecec; color: #9b1c1c; }
+.cloud-mode-pill.mode-slides { background: #eef2ff; color: #3730a3; }
 .cloud-doc-info {
   font-size: 11px;
   color: var(--no-text-muted);
@@ -1374,6 +1384,10 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-mini-btn.load.mode-pdf {
   background: #c62828;
   border-color: #c62828;
+}
+.cloud-mini-btn.load.mode-slides {
+  background: #4f46e5;
+  border-color: #4f46e5;
 }
 .cloud-mini-btn.del {
   color: var(--no-danger);
@@ -1621,10 +1635,12 @@ body:not(.theme-excel) .office-ai-dock {
   body.theme-excel .ms-statusbar,
   body.theme-word .ms-statusbar,
   body.theme-ppt .ms-statusbar,
-  body.theme-pdf .ms-statusbar {
+  body.theme-pdf .ms-statusbar,
+  body.theme-slides .ms-statusbar {
     display: none;
   }
-  body.theme-pdf .office-ai-dock {
+  body.theme-pdf .office-ai-dock,
+  body.theme-slides .office-ai-dock {
     display: none !important;
   }
 

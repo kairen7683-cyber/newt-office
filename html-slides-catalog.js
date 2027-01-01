@@ -1,0 +1,756 @@
+/* NewtOffice Modular HTML Presentation Studio — Catalog, Themes, 16 Archetypes, Templates & SVG Charts (v26)
+ * Self-contained module (window.NewtHtmlSlidesCatalog) designed for zero-friction future extraction.
+ */
+(function (root) {
+  'use strict';
+
+  const THEMES = {
+    navy: {
+      id: 'navy',
+      name: '컨설팅 네이비',
+      isDark: false,
+      bg: '#f8fafc',
+      surface: '#ffffff',
+      primary: '#1e3a5f',
+      accent: '#2563eb',
+      accentSoft: '#eff6ff',
+      text: '#0f172a',
+      muted: '#475569',
+      border: '#cbd5e1',
+      invBg: '#0f2342',
+      invSurface: 'rgba(255,255,255,0.08)',
+      invText: '#f8fafc',
+      invMuted: '#cbd5e1',
+      chartPalette: ['#1e3a5f', '#2563eb', '#0ea5e9', '#64748b', '#10b981', '#f59e0b'],
+    },
+    clean: {
+      id: 'clean',
+      name: '클린 화이트',
+      isDark: false,
+      bg: '#ffffff',
+      surface: '#f8fafc',
+      primary: '#0f172a',
+      accent: '#0284c7',
+      accentSoft: '#e0f2fe',
+      text: '#0f172a',
+      muted: '#64748b',
+      border: '#e2e8f0',
+      invBg: '#0f172a',
+      invSurface: 'rgba(255,255,255,0.08)',
+      invText: '#f8fafc',
+      invMuted: '#cbd5e1',
+      chartPalette: ['#0f172a', '#0284c7', '#38bdf8', '#64748b', '#14b8a6', '#f97316'],
+    },
+    dark: {
+      id: 'dark',
+      name: '다크 테크',
+      isDark: true,
+      bg: '#0b1120',
+      surface: '#131d33',
+      primary: '#38bdf8',
+      accent: '#818cf8',
+      accentSoft: 'rgba(56,189,248,0.14)',
+      text: '#f1f5f9',
+      muted: '#94a3b8',
+      border: '#1e2d4a',
+      invBg: '#111827',
+      invSurface: 'rgba(56,189,248,0.09)',
+      invText: '#f8fafc',
+      invMuted: '#cbd5e1',
+      chartPalette: ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#f472b6', '#60a5fa'],
+    },
+    emerald: {
+      id: 'emerald',
+      name: '에메랄드',
+      isDark: false,
+      bg: '#f4f9f6',
+      surface: '#ffffff',
+      primary: '#065f46',
+      accent: '#10b981',
+      accentSoft: '#ecfdf5',
+      text: '#0f241c',
+      muted: '#4b6358',
+      border: '#c7ddd2',
+      invBg: '#064e3b',
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#ecfdf5',
+      invMuted: '#a7f3d0',
+      chartPalette: ['#065f46', '#10b981', '#0d9488', '#3b82f6', '#f59e0b', '#64748b'],
+    },
+    coral: {
+      id: 'coral',
+      name: '선셋 코랄',
+      isDark: false,
+      bg: '#fff9f7',
+      surface: '#ffffff',
+      primary: '#9a3412',
+      accent: '#ea580c',
+      accentSoft: '#fff1eb',
+      text: '#1f1612',
+      muted: '#6b574e',
+      border: '#f1d4c6',
+      invBg: '#431407',
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#fff7ed',
+      invMuted: '#fed7aa',
+      chartPalette: ['#9a3412', '#ea580c', '#f59e0b', '#0f766e', '#2563eb', '#64748b'],
+    },
+    sand: {
+      id: 'sand',
+      name: '웜 샌드',
+      isDark: false,
+      bg: '#faf8f4',
+      surface: '#ffffff',
+      primary: '#292524',
+      accent: '#b45309',
+      accentSoft: '#fef3c7',
+      text: '#1c1917',
+      muted: '#57534e',
+      border: '#e5dfd5',
+      invBg: '#292524',
+      invSurface: 'rgba(255,255,255,0.08)',
+      invText: '#fafaf9',
+      invMuted: '#d6d3d1',
+      chartPalette: ['#292524', '#b45309', '#d97706', '#0f766e', '#475569', '#a8a29e'],
+    },
+  };
+
+  function uid(prefix = 'sl') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function wf(inner) {
+    return `<svg viewBox="0 0 120 68" class="ns-wf-svg" aria-hidden="true">${inner}</svg>`;
+  }
+
+  const CATEGORIES = ['전체', '도입 · 구조', '핵심 요약 · 데이터', '비교 · 전략', '공정 · 로드맵 · 실행'];
+
+  const SLIDE_TYPES = [
+    {
+      id: 'cover',
+      name: '표지 (Hero)',
+      category: '도입 · 구조',
+      desc: '강렬한 배지·제목·부제·발표 정보',
+      wireframeSvg: wf('<rect x="0" y="0" width="120" height="68" rx="4" fill="currentColor" opacity="0.14"/><rect x="12" y="18" width="24" height="5" rx="2.5" fill="currentColor" opacity="0.65"/><rect x="12" y="28" width="76" height="9" rx="2" fill="currentColor" opacity="0.9"/><rect x="12" y="42" width="54" height="5" rx="2" fill="currentColor" opacity="0.45"/><rect x="12" y="53" width="38" height="3" rx="1.5" fill="currentColor" opacity="0.35"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'cover',
+        variant: 'inverted',
+        transition: 'fade',
+        badge: 'EXECUTIVE PRESENTATION',
+        title: '2027 전략 추진 및 핵심 실행 계획',
+        subtitle: '데이터 기반 의사결정과 단계별 실행 로드맵을 한눈에 공유하는 HTML 보고서',
+        meta: '발표자: 전략기획팀 · 2027년 1월',
+        notes: '표지 슬라이드: 발표 목적과 핵심 기대효과를 한 문장으로 소개합니다.',
+      }),
+    },
+    {
+      id: 'agenda',
+      name: '목차 / 아젠다',
+      category: '도입 · 구조',
+      desc: '2열 번호 카드로 발표 흐름 안내',
+      wireframeSvg: wf('<rect x="10" y="8" width="34" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="46" height="16" rx="3" fill="currentColor" opacity="0.15"/><rect x="64" y="20" width="46" height="16" rx="3" fill="currentColor" opacity="0.15"/><rect x="10" y="42" width="46" height="16" rx="3" fill="currentColor" opacity="0.15"/><rect x="64" y="42" width="46" height="16" rx="3" fill="currentColor" opacity="0.15"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'agenda',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'AGENDA',
+        title: '오늘의 발표 목차',
+        subtitle: '핵심 결론부터 세부 실행 계획까지 4단계로 구성했습니다.',
+        items: [
+          { num: '01', title: '현황 진단 및 핵심 과제', desc: '주요 성과 지표 및 병목 요인 점검' },
+          { num: '02', title: '데이터 기반 대안 비교', desc: '시나리오별 비용·효과 정량 평가' },
+          { num: '03', title: '핵심 전략 및 프로세스', desc: '우선순위 과제와 추진 체계 설계' },
+          { num: '04', title: '로드맵 및 실행 체크리스트', desc: '분기별 마일스톤과 담당 조직 확정' },
+        ],
+        notes: '각 섹션별 핵심 질문과 예상 소요 시간을 안내합니다.',
+      }),
+    },
+    {
+      id: 'section',
+      name: '섹션 구분',
+      category: '도입 · 구조',
+      desc: '큰 챕터 번호와 주제 전환 슬라이드',
+      wireframeSvg: wf('<rect x="0" y="0" width="120" height="68" rx="4" fill="currentColor" opacity="0.14"/><text x="12" y="34" font-size="22" font-weight="800" fill="currentColor" opacity="0.45">02</text><rect x="12" y="40" width="68" height="8" rx="2" fill="currentColor" opacity="0.9"/><rect x="12" y="52" width="48" height="4" rx="2" fill="currentColor" opacity="0.45"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'section',
+        variant: 'inverted',
+        transition: 'slide',
+        num: '02',
+        title: '데이터 기반 대안 분석',
+        subtitle: '정량적 지표와 실측 비용을 바탕으로 최적의 의사결정을 도출합니다.',
+        notes: '청중의 시선을 환기하며 다음 섹션으로 자연스럽게 넘어갑니다.',
+      }),
+    },
+    {
+      id: 'exec_summary',
+      name: '임원 요약',
+      category: '핵심 요약 · 데이터',
+      desc: '상단 핵심 결론 + 3개 근거 카드',
+      wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="19" width="100" height="14" rx="3" fill="currentColor" opacity="0.28"/><rect x="10" y="38" width="30" height="22" rx="3" fill="currentColor" opacity="0.14"/><rect x="45" y="38" width="30" height="22" rx="3" fill="currentColor" opacity="0.14"/><rect x="80" y="38" width="30" height="22" rx="3" fill="currentColor" opacity="0.14"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'exec_summary',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'EXECUTIVE SUMMARY',
+        title: '핵심 결론 요약',
+        subtitle: '결론 우선(Bottom-Line Up Front) 관점의 의사결정 요약',
+        headline: '자동화·표준화 투자를 통해 연간 운영 비용 28% 절감과 납기 준수율 98% 달성이 가능합니다.',
+        points: [
+          { label: '근거 01', title: '비용 구조 개선', body: '반복 수작업 공정의 65%를 디지털 워크플로로 전환해 고정비 부담을 축소합니다.' },
+          { label: '근거 02', title: '리드타임 단축', body: '승인·검토 병목을 제거하여 평균 처리 기간을 14일에서 5일로 단축합니다.' },
+          { label: '근거 03', title: '리스크 통제', body: '단계별 파일럿 검증으로 전환 리스크를 최소화하며 2분기 내 BEP에 도달합니다.' },
+        ],
+        notes: '경영진 보고 시 이 장표 하나만으로도 전체 결론이 전달되도록 강조합니다.',
+      }),
+    },
+    {
+      id: 'kpi',
+      name: 'KPI 핵심 지표',
+      category: '핵심 요약 · 데이터',
+      desc: '4열 대형 숫자 카드 + 증감 배지',
+      wireframeSvg: wf('<rect x="10" y="8" width="40" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="36" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="62" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="88" y="20" width="22" height="26" rx="3" fill="currentColor" opacity="0.16"/><rect x="10" y="52" width="100" height="9" rx="3" fill="currentColor" opacity="0.22"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'kpi',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'KEY METRICS',
+        title: '핵심 성과 지표 (KPI)',
+        subtitle: '전년 동기 대비 주요 목표 달성 현황',
+        metrics: [
+          { label: '연간 절감 효과', value: '₩4.2억', delta: '+28%', trend: 'up', note: '고정비·구독료 절감 합산' },
+          { label: '처리 속도 개선', value: '2.8×', delta: '-64%', trend: 'up', note: '평균 리드타임 14일 → 5일' },
+          { label: '품질 적합률', value: '99.2%', delta: '+1.8%p', trend: 'up', note: '재작업 비율 역대 최저' },
+          { label: '예산 집행률', value: '82%', delta: '정상', trend: 'flat', note: '잔여 예산 ₩7,800만' },
+        ],
+        insight: '핵심 인사이트: 4개 주요 KPI 모두 목표치를 상회하고 있으며, 3분기부터 절감 효과가 본격 확대됩니다.',
+        notes: '각 지표의 측정 기준 시점과 산출 근거를 간략히 설명합니다.',
+      }),
+    },
+    {
+      id: 'chart',
+      name: '차트 + 인사이트',
+      category: '핵심 요약 · 데이터',
+      desc: 'SVG 막대·가로막대·꺾은선·도넛 차트',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="60" height="40" rx="3" fill="currentColor" opacity="0.1"/><rect x="18" y="40" width="8" height="14" rx="1" fill="currentColor" opacity="0.65"/><rect x="30" y="30" width="8" height="24" rx="1" fill="currentColor" opacity="0.85"/><rect x="42" y="35" width="8" height="19" rx="1" fill="currentColor" opacity="0.65"/><rect x="54" y="26" width="8" height="28" rx="1" fill="currentColor" opacity="0.9"/><rect x="76" y="20" width="34" height="11" rx="2" fill="currentColor" opacity="0.16"/><rect x="76" y="34" width="34" height="11" rx="2" fill="currentColor" opacity="0.16"/><rect x="76" y="48" width="34" height="11" rx="2" fill="currentColor" opacity="0.16"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'chart',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'DATA ANALYSIS',
+        title: '분기별 성과 추이 및 시사점',
+        subtitle: '실적 상승 요인과 하반기 집중 전략',
+        chartType: 'bar',
+        chartTitle: '분기별 매출/절감 추이 (단위: 백만원)',
+        labels: ['1Q', '2Q', '3Q', '4Q(목표)'],
+        values: [142, 188, 234, 290],
+        unit: '',
+        insights: [
+          { title: '꾸준한 우상향 성장', body: '1분기 대비 4분기 목표치가 2배 이상(+104%) 확대되었습니다.' },
+          { title: '2분기 변곡점 확보', body: '자동화 파이프라인 적용 직후 처리 효율이 32% 급증했습니다.' },
+          { title: '4분기 목표 달성 조건', body: '핵심 고객 2곳 조기 전환 시 목표치를 초과 달성할 수 있습니다.' },
+        ],
+        notes: '우측 인사이트 카드의 수치는 우측 편집 패널에서 차트 데이터와 함께 수정 가능합니다.',
+      }),
+    },
+    {
+      id: 'table',
+      name: '비교표 / 테이블',
+      category: '핵심 요약 · 데이터',
+      desc: '추천 열 강조가 가능한 인라인 편집 표',
+      wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="100" height="8" rx="2" fill="currentColor" opacity="0.6"/><rect x="10" y="31" width="100" height="8" rx="1" fill="currentColor" opacity="0.12"/><rect x="10" y="41" width="100" height="8" rx="1" fill="currentColor" opacity="0.18"/><rect x="10" y="51" width="100" height="8" rx="1" fill="currentColor" opacity="0.12"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'table',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'COMPARISON MATRIX',
+        title: '대안별 정량 비교 매트릭스',
+        subtitle: '초기 투자비·유지비·전환 기간 기준 종합 평가',
+        headers: ['평가 항목', '대안 A (기존 유지)', '대안 B (하이브리드)', '대안 C (추천안)'],
+        rows: [
+          ['초기 구축 비용', '₩0', '₩2,400만', '₩1,200만'],
+          ['연간 운영 비용', '₩8,600만', '₩5,200만', '₩3,100만'],
+          ['전환 소요 기간', '-', '16주', '6주'],
+          ['확장성 · 호환성', '보통', '우수', '최우수'],
+          ['3년 총소유비용(TCO)', '₩2.58억', '₩1.80억', '₩1.05억'],
+        ],
+        highlightCol: 3,
+        footnote: '※ 단가 및 일정은 2027년 1월 내부 견적 기준이며 부가세 별도입니다.',
+        notes: '추천안(C안)의 3년 TCO 절감 폭을 강조합니다.',
+      }),
+    },
+    {
+      id: 'two_col',
+      name: '2단 비교 (As-Is / To-Be)',
+      category: '비교 · 전략',
+      desc: '좌우 대비 카드 + 하단 핵심 결론',
+      wireframeSvg: wf('<rect x="10" y="8" width="46" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="47" height="29" rx="3" fill="currentColor" opacity="0.14"/><rect x="63" y="20" width="47" height="29" rx="3" fill="currentColor" opacity="0.24"/><rect x="10" y="53" width="100" height="8" rx="3" fill="currentColor" opacity="0.18"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'two_col',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'BEFORE & AFTER',
+        title: '기존 방식 vs 신규 체계 비교',
+        subtitle: '업무 생산성과 품질 통제 측면의 구조적 변화',
+        leftTag: 'AS-IS · 기존',
+        leftTitle: '분산된 수작업 기반 운영',
+        leftItems: [
+          '담당자별 문서 양식과 수식 기준이 상이',
+          '보고서 취합 및 수정에 주당 6시간 이상 소요',
+          '버전 충돌로 최신본 식별 및 이력 추적 어려움',
+          '모바일·외부 환경에서 즉시 확인 및 편집 제한',
+        ],
+        rightTag: 'TO-BE · 신규',
+        rightTitle: '표준화·자동화된 통합 플랫폼',
+        rightItems: [
+          '클릭 한 번으로 통일된 임원급 HTML 보고서 완성',
+          'AI 초안 생성 및 표/차트 연동으로 작성 시간 70% 단축',
+          '개인 클라우드 단일 저장소로 최신본 실시간 동기화',
+          '브라우저만으로 PC·태블릿·모바일 완벽 발표 지원',
+        ],
+        takeaway: '결론: 문서 제작 시간을 줄이고, 실제 전략 검토와 의사결정에 집중하는 체계로 전환합니다.',
+        notes: '변화의 핵심을 청중이 체감할 수 있는 전/후 대비 포인트로 설명합니다.',
+      }),
+    },
+    {
+      id: 'three_col',
+      name: '3열 핵심 카드',
+      category: '비교 · 전략',
+      desc: '번호 배지·설명·하이라이트 수치 3열',
+      wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="45" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.16"/><rect x="80" y="20" width="30" height="40" rx="3" fill="currentColor" opacity="0.16"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'three_col',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'STRATEGIC PILLARS',
+        title: '3대 핵심 추진 전략',
+        subtitle: '목표 달성을 위해 집중할 우선순위 축',
+        cards: [
+          { badge: '01', title: '표준화 & 품질 고도화', body: '부서별 보고서·데이터 포맷을 단일 템플릿으로 통합해 일관된 품질을 확보합니다.', highlight: '재작업 -50%' },
+          { badge: '02', title: 'AI 업무 자동화', body: '초안 작성, 요약, 수치 비교를 AI가 선행 처리해 검토 효율을 극대화합니다.', highlight: '작성시간 -70%' },
+          { badge: '03', title: '투명한 지표 관리', body: '실시간 KPI 대시보드와 단일 클라우드로 조직 간 정보 격차를 해소합니다.', highlight: '가시성 100%' },
+        ],
+        notes: '3개 축이 상호 보완적으로 연결됨을 강조합니다.',
+      }),
+    },
+    {
+      id: 'swot',
+      name: '2×2 매트릭스 (SWOT)',
+      category: '비교 · 전략',
+      desc: 'SWOT 또는 중요/긴급 4분면 분석',
+      wireframeSvg: wf('<rect x="10" y="8" width="42" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="48" height="19" rx="3" fill="currentColor" opacity="0.22"/><rect x="62" y="20" width="48" height="19" rx="3" fill="currentColor" opacity="0.14"/><rect x="10" y="42" width="48" height="19" rx="3" fill="currentColor" opacity="0.18"/><rect x="62" y="42" width="48" height="19" rx="3" fill="currentColor" opacity="0.12"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'swot',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'STRATEGIC MATRIX',
+        title: 'SWOT 전략 진단',
+        subtitle: '내부 역량과 외부 환경 요인 종합 분석',
+        quadrants: [
+          { key: 'S', title: '강점 (Strengths)', color: '#1e3a5f', items: ['높은 도메인 전문성과 실측 데이터 축적', '빠른 내부 의사결정 및 실행 민첩성'] },
+          { key: 'W', title: '약점 (Weaknesses)', color: '#b45309', items: ['수작업 리포팅 비중 및 담당자 의존도', '부서 간 데이터 표준화 미흡'] },
+          { key: 'O', title: '기회 (Opportunities)', color: '#047857', items: ['생성형 AI 도입을 통한 생산성 도약 기회', '경량 웹 기반 협업 환경 수요 급증'] },
+          { key: 'T', title: '위협 (Threats)', color: '#b91c1c', items: ['경쟁사의 빠른 디지털 전환 속도', '원자재·인건비 변동성 확대'] },
+        ],
+        notes: '강점으로 기회를 극대화(SO)하고 약점 보완 전략(WO)을 연계합니다.',
+      }),
+    },
+    {
+      id: 'quote',
+      name: '핵심 메시지 / 인용구',
+      category: '비교 · 전략',
+      desc: '큰 임팩트 문구와 근거 지표 2개',
+      wireframeSvg: wf('<rect x="14" y="16" width="12" height="10" rx="2" fill="currentColor" opacity="0.45"/><rect x="14" y="30" width="90" height="7" rx="2" fill="currentColor" opacity="0.85"/><rect x="14" y="40" width="66" height="6" rx="2" fill="currentColor" opacity="0.65"/><rect x="14" y="53" width="32" height="6" rx="2" fill="currentColor" opacity="0.25"/><rect x="54" y="53" width="32" height="6" rx="2" fill="currentColor" opacity="0.25"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'quote',
+        variant: 'inverted',
+        transition: 'zoom',
+        kicker: 'KEY TAKEAWAY',
+        quote: '“복잡한 도구를 배우는 데 시간을 쓰지 말고, 더 나은 결론과 설득력 있는 스토리에 집중하십시오.”',
+        author: '전략기획실',
+        role: '2027 업무 혁신 원칙',
+        stats: [
+          { label: '평균 보고 준비 시간', value: '3.5h → 45m' },
+          { label: '의사결정 리드타임', value: '-55%' },
+        ],
+        notes: '발표 중 가장 기억에 남기고 싶은 단 한 문장을 전달하는 슬라이드입니다.',
+      }),
+    },
+    {
+      id: 'process',
+      name: '프로세스 플로우',
+      category: '공정 · 로드맵 · 실행',
+      desc: '단계별 화살표 연결 (SmartArt 대체)',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="8" y="24" width="22" height="30" rx="3" fill="currentColor" opacity="0.2"/><path d="M32 39h3" stroke="currentColor" stroke-width="2"/><rect x="37" y="24" width="22" height="30" rx="3" fill="currentColor" opacity="0.2"/><path d="M61 39h3" stroke="currentColor" stroke-width="2"/><rect x="66" y="24" width="22" height="30" rx="3" fill="currentColor" opacity="0.2"/><path d="M90 39h3" stroke="currentColor" stroke-width="2"/><rect x="95" y="24" width="18" height="30" rx="3" fill="currentColor" opacity="0.2"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'process',
+        variant: 'default',
+        transition: 'slide',
+        kicker: 'WORKFLOW / PROCESS',
+        title: '핵심 추진 프로세스 (4단계)',
+        subtitle: '요구사항 정의부터 성과 확산까지 표준 실행 흐름',
+        steps: [
+          { num: '01', title: '진단 및 목표 설정', desc: '현황 데이터 수집, 병목 구간 식별 및 KPI 기준선 수립' },
+          { num: '02', title: '설계 및 프로토타입', desc: '핵심 시나리오 기반 템플릿·자동화 흐름 설계' },
+          { num: '03', title: '파일럿 검증', desc: '소규모 실무 적용 후 정량 효과와 사용자 피드백 반영' },
+          { num: '04', title: '전사 확산 · 정착', desc: '표준 매뉴얼 배포 및 월간 성과 리뷰 체계 운영' },
+        ],
+        notes: '각 단계의 게이트(완료 기준)와 소요 주기를 덧붙여 설명합니다.',
+      }),
+    },
+    {
+      id: 'timeline',
+      name: '로드맵 / 타임라인',
+      category: '공정 · 로드맵 · 실행',
+      desc: '가로 마일스톤 트랙 (4~5분기)',
+      wireframeSvg: wf('<rect x="10" y="8" width="44" height="6" rx="2" fill="currentColor" opacity="0.85"/><line x1="14" y1="31" x2="106" y2="31" stroke="currentColor" stroke-width="2.5" opacity="0.45"/><circle cx="22" cy="31" r="4" fill="currentColor"/><circle cx="48" cy="31" r="4" fill="currentColor"/><circle cx="74" cy="31" r="4" fill="currentColor"/><circle cx="100" cy="31" r="4" fill="currentColor"/><rect x="12" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/><rect x="38" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/><rect x="64" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/><rect x="90" y="39" width="20" height="19" rx="2" fill="currentColor" opacity="0.14"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'timeline',
+        variant: 'default',
+        transition: 'slide',
+        kicker: 'ROADMAP 2027',
+        title: '분기별 추진 로드맵',
+        subtitle: '단계별 주요 마일스톤 및 산출물 계획',
+        milestones: [
+          { date: '1Q', title: '기반 구축', desc: '표준 템플릿 정의, 데이터 연동 및 파일럿 범위 확정' },
+          { date: '2Q', title: '파일럿 운영', desc: '핵심 팀 실사용 검증, 피드백 반영 및 자동화 고도화' },
+          { date: '3Q', title: '본격 확산', desc: '전 부서 배포, 교육 세션 진행 및 KPI 추적 시작' },
+          { date: '4Q', title: '최적화 · 정착', desc: '성과 결산 보고, 연간 절감액 확정 및 차년도 계획' },
+        ],
+        notes: '중요 의사결정 시점(Go/No-Go)을 중심으로 설명합니다.',
+      }),
+    },
+    {
+      id: 'checklist',
+      name: '실행 과제 / 체크리스트',
+      category: '공정 · 로드맵 · 실행',
+      desc: '담당자·기한·클릭 가능한 상태 배지',
+      wireframeSvg: wf('<rect x="10" y="8" width="46" height="6" rx="2" fill="currentColor" opacity="0.85"/><rect x="10" y="20" width="100" height="8" rx="2" fill="currentColor" opacity="0.16"/><rect x="10" y="31" width="100" height="8" rx="2" fill="currentColor" opacity="0.12"/><rect x="10" y="42" width="100" height="8" rx="2" fill="currentColor" opacity="0.16"/><rect x="10" y="53" width="100" height="8" rx="2" fill="currentColor" opacity="0.12"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'checklist',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'ACTION PLAN',
+        title: '핵심 실행 과제 및 일정',
+        subtitle: '상태 배지를 클릭해 완료/진행중/예정을 즉시 전환할 수 있습니다.',
+        tasks: [
+          { task: '현행 보고서 유형 및 주요 KPI 목록 확정', owner: '전략기획팀', due: '01.15', status: '완료' },
+          { task: '핵심 데이터 원천(Excel·DB) 정합성 검증', owner: '데이터팀', due: '01.29', status: '진행중' },
+          { task: '파일럿 부서 대상 시연 및 피드백 수렴', owner: '사업운영팀', due: '02.12', status: '예정' },
+          { task: '최종 실행 예산 및 승인 품의 상정', owner: '경영지원팀', due: '02.26', status: '예정' },
+        ],
+        notes: '회의 종료 전 담당자와 기한에 대한 최종 합의를 이끌어냅니다.',
+      }),
+    },
+    {
+      id: 'image_split',
+      name: '이미지 + 설명 분할',
+      category: '공정 · 로드맵 · 실행',
+      desc: '좌/우 이미지 업로드 + 핵심 포인트',
+      wireframeSvg: wf('<rect x="10" y="10" width="46" height="48" rx="3" fill="currentColor" opacity="0.18"/><circle cx="24" cy="24" r="4" fill="currentColor" opacity="0.5"/><path d="M14 50l14-14 10 9 8-7 6 12z" fill="currentColor" opacity="0.45"/><rect x="64" y="14" width="44" height="7" rx="2" fill="currentColor" opacity="0.85"/><rect x="64" y="27" width="40" height="4" rx="2" fill="currentColor" opacity="0.45"/><rect x="64" y="36" width="38" height="4" rx="2" fill="currentColor" opacity="0.45"/><rect x="64" y="45" width="34" height="4" rx="2" fill="currentColor" opacity="0.45"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'image_split',
+        variant: 'default',
+        transition: 'fade',
+        kicker: 'VISUAL SPOTLIGHT',
+        title: '핵심 현장 · 화면 스포트라이트',
+        subtitle: '우측 편집 패널에서 이미지를 업로드하거나 좌/우 배치를 전환하세요.',
+        side: 'right',
+        imageUrl: '',
+        caption: '이미지를 클릭하거나 우측 패널에서 파일/URL을 지정하세요.',
+        bullets: [
+          '직관적인 시각 자료로 복잡한 구조를 3초 안에 전달',
+          '제품 사진, 공정 흐름도, 캡처 화면, 건축 조감도 활용',
+          'HTML 단일 파일로 저장 시 업로드한 이미지도 내부에 안전하게 포함',
+        ],
+        notes: '시각 자료에서 청중이 주목해야 할 핵심 영역을 짚어줍니다.',
+      }),
+    },
+    {
+      id: 'closing',
+      name: '마무리 / Q&A',
+      category: '도입 · 구조',
+      desc: '감사 인사·다음 단계·연락처 요약',
+      wireframeSvg: wf('<rect x="0" y="0" width="120" height="68" rx="4" fill="currentColor" opacity="0.14"/><rect x="26" y="19" width="68" height="10" rx="2" fill="currentColor" opacity="0.9"/><rect x="36" y="34" width="48" height="4" rx="2" fill="currentColor" opacity="0.5"/><rect x="24" y="46" width="72" height="10" rx="3" fill="currentColor" opacity="0.24"/>'),
+      createDefault: () => ({
+        id: uid(),
+        type: 'closing',
+        variant: 'inverted',
+        transition: 'fade',
+        badge: 'THANK YOU · Q&A',
+        title: '경청해 주셔서 감사합니다',
+        subtitle: '질문 및 추가 의견이 있으시면 편하게 말씀해 주세요.',
+        actions: ['승인 요청: 1분기 파일럿 예산 집행 확정', '다음 회의: 2주 후 중간 점검 리뷰'],
+        contact: '문의: 전략기획팀 · NewtOffice HTML Slides',
+        notes: '발표를 마무리하며 즉시 의사결정이 필요한 사항을 한 번 더 상기시킵니다.',
+      }),
+    },
+  ];
+
+  function getTypeDef(typeId) {
+    return SLIDE_TYPES.find((t) => t.id === typeId) || SLIDE_TYPES[0];
+  }
+
+  function createSlide(typeId) {
+    return getTypeDef(typeId).createDefault();
+  }
+
+  function getStarterTemplates() {
+    return [
+      {
+        id: 'strategy',
+        name: '사업 전략 · 임원 보고서',
+        desc: '표지 → 임원 요약 → KPI → 차트 → SWOT → 로드맵 → 마무리 (7장)',
+        theme: 'navy',
+        build: () => ({
+          title: '2027 사업 전략 임원 보고서',
+          theme: 'navy',
+          footer: '전략기획팀 · 대외비',
+          showNumbers: true,
+          slides: [
+            createSlide('cover'),
+            createSlide('exec_summary'),
+            createSlide('kpi'),
+            createSlide('chart'),
+            createSlide('swot'),
+            createSlide('timeline'),
+            createSlide('closing'),
+          ],
+        }),
+      },
+      {
+        id: 'engineering',
+        name: '공정 · 기술 검토 발표',
+        desc: '표지 → 목차 → 프로세스 → 비교표 → 이미지 설명 → 마무리 (6장)',
+        theme: 'emerald',
+        build: () => {
+          const s0 = { ...createSlide('cover'), badge: 'TECHNICAL REVIEW', title: '공정 개선 및 기술 검토 보고', subtitle: '수율 향상·에너지 절감 설비 변경안 정량 평가', meta: '공정기술팀 · 2027.01' };
+          const s2 = {
+            ...createSlide('process'),
+            kicker: 'PROCESS FLOW',
+            title: '신규 정제 공정 흐름도',
+            subtitle: '원료 전처리부터 고순도 회수까지 4단계 공정 구성',
+            steps: [
+              { num: '01', title: 'Feed 전처리', desc: '수분·불순물 1차 제거 및 예열(85°C)' },
+              { num: '02', title: 'Flash 분리', desc: '저압 Flash 드럼에서 경질분 우선 분리' },
+              { num: '03', title: '정밀 증류', desc: 'Reflux 비 최적화로 99.9% 이상 순도 확보' },
+              { num: '04', title: '응축 · 회수', desc: 'Pinch 열교환 회수 및 저장 탱크 이송' },
+            ],
+          };
+          const s3 = {
+            ...createSlide('table'),
+            kicker: 'TECH COMPARISON',
+            title: '공정 대안별 기술·경제성 비교',
+            headers: ['항목', '현행 공정', '안 A (부분 개선)', '안 B (최적화 추천)'],
+            rows: [
+              ['제품 순도', '99.5%', '99.8%', '99.95%'],
+              ['Steam 사용량', '1.8 t/h', '1.5 t/h', '1.25 t/h'],
+              ['예상 CAPEX', '-', '₩1.8억', '₩2.9억'],
+              ['투자 회수(Payback)', '-', '2.4년', '1.9년'],
+            ],
+            highlightCol: 3,
+          };
+          return {
+            title: '공정 개선 기술 검토 발표',
+            theme: 'emerald',
+            footer: '공정기술팀 기술 검토',
+            showNumbers: true,
+            slides: [s0, createSlide('agenda'), s2, s3, createSlide('image_split'), createSlide('closing')],
+          };
+        },
+      },
+      {
+        id: 'weekly',
+        name: '주간 / 월간 실적 보고',
+        desc: '표지 → KPI → 차트 → 실행 과제 → 인용구 (5장)',
+        theme: 'clean',
+        build: () => ({
+          title: '월간 핵심 실적 보고',
+          theme: 'clean',
+          footer: '월간 운영 리뷰',
+          showNumbers: true,
+          slides: [
+            { ...createSlide('cover'), badge: 'MONTHLY REVIEW', title: '월간 핵심 실적 및 차월 계획', subtitle: '주요 지표 달성률과 우선 과제 진행 현황' },
+            createSlide('kpi'),
+            { ...createSlide('chart'), chartType: 'line', chartTitle: '월별 처리 건수 추이' },
+            createSlide('checklist'),
+            createSlide('closing'),
+          ],
+        }),
+      },
+      {
+        id: 'comparison',
+        name: '비교 분석 / 제안서',
+        desc: '표지 → 2단 비교 → 비교표 → 3열 강점 → 마무리 (5장)',
+        theme: 'coral',
+        build: () => ({
+          title: '대안 비교 및 도입 제안서',
+          theme: 'coral',
+          footer: '비교 분석 제안서',
+          showNumbers: true,
+          slides: [
+            { ...createSlide('cover'), badge: 'PROPOSAL', title: '최적 대안 비교 및 도입 제안', subtitle: '비용·일정·품질을 종합한 실행 권장안' },
+            createSlide('two_col'),
+            createSlide('table'),
+            createSlide('three_col'),
+            createSlide('closing'),
+          ],
+        }),
+      },
+    ];
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderChartSvg(slide, theme) {
+    const type = slide.chartType || 'bar';
+    const labels = Array.isArray(slide.labels) && slide.labels.length ? slide.labels : ['A', 'B', 'C', 'D'];
+    const values = Array.isArray(slide.values) && slide.values.length ? slide.values.map((v) => Number(v) || 0) : [40, 65, 50, 80];
+    const unit = slide.unit || '';
+    const palette = theme.chartPalette || ['#1e3a5f', '#2563eb', '#0ea5e9', '#64748b'];
+    const fg = slide.variant === 'inverted' ? theme.invText : theme.text;
+    const muted = slide.variant === 'inverted' ? theme.invMuted : theme.muted;
+    const gridCol = slide.variant === 'inverted' ? 'rgba(255,255,255,0.14)' : theme.border;
+
+    const W = 620;
+    const H = 340;
+    const maxVal = Math.max(1, ...values.map((v) => Math.abs(v)));
+
+    if (type === 'donut') {
+      const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+      const cx = 190;
+      const cy = 170;
+      const r = 112;
+      const ir = 62;
+      let a = -Math.PI / 2;
+      let paths = '';
+      let legend = '';
+      values.forEach((v, i) => {
+        const frac = Math.max(0, v) / total;
+        const na = a + frac * Math.PI * 2;
+        const x1 = cx + r * Math.cos(a), y1 = cy + r * Math.sin(a);
+        const x2 = cx + r * Math.cos(na), y2 = cy + r * Math.sin(na);
+        const ix1 = cx + ir * Math.cos(na), iy1 = cy + ir * Math.sin(na);
+        const ix2 = cx + ir * Math.cos(a), iy2 = cy + ir * Math.sin(a);
+        const large = frac > 0.5 ? 1 : 0;
+        const col = palette[i % palette.length];
+        if (frac >= 0.999) {
+          paths += `<circle cx="${cx}" cy="${cy}" r="${(r + ir) / 2}" fill="none" stroke="${col}" stroke-width="${r - ir}"/>`;
+        } else if (frac > 0) {
+          paths += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${ix1.toFixed(1)} ${iy1.toFixed(1)} A ${ir} ${ir} 0 ${large} 0 ${ix2.toFixed(1)} ${iy2.toFixed(1)} Z" fill="${col}"/>`;
+        }
+        const ly = 64 + i * 36;
+        if (i < 7) {
+          legend += `<rect x="348" y="${ly}" width="14" height="14" rx="4" fill="${col}"/>
+            <text x="372" y="${ly + 12}" font-size="15" font-weight="600" fill="${fg}">${esc(labels[i] || '')}</text>
+            <text x="595" y="${ly + 12}" font-size="15" font-weight="700" text-anchor="end" fill="${muted}">${v.toLocaleString()}${esc(unit)} (${Math.round(frac * 100)}%)</text>`;
+        }
+        a = na;
+      });
+      return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">
+        ${paths}
+        <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="13" font-weight="600" fill="${muted}">합계</text>
+        <text x="${cx}" y="${cy + 22}" text-anchor="middle" font-size="24" font-weight="800" fill="${fg}">${Math.round(total).toLocaleString()}${esc(unit)}</text>
+        ${legend}
+      </svg>`;
+    }
+
+    if (type === 'hbar') {
+      const padL = 132, padR = 76, padT = 26, padB = 22;
+      const plotW = W - padL - padR;
+      const rowH = Math.min(54, (H - padT - padB) / Math.max(1, values.length));
+      const bh = Math.max(18, rowH * 0.56);
+      let body = '';
+      values.forEach((v, i) => {
+        const y = padT + i * rowH + (rowH - bh) / 2;
+        const bw = (Math.max(0, v) / maxVal) * plotW;
+        const col = palette[i % palette.length];
+        body += `<text x="${padL - 12}" y="${(y + bh / 2 + 5).toFixed(1)}" font-size="14" font-weight="600" text-anchor="end" fill="${fg}">${esc(labels[i] || '')}</text>`;
+        body += `<rect x="${padL}" y="${y.toFixed(1)}" width="${plotW}" height="${bh.toFixed(1)}" rx="6" fill="${gridCol}" opacity="0.35"/>`;
+        body += `<rect x="${padL}" y="${y.toFixed(1)}" width="${Math.max(4, bw).toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${col}"/>`;
+        body += `<text x="${(padL + bw + 10).toFixed(1)}" y="${(y + bh / 2 + 5).toFixed(1)}" font-size="14" font-weight="800" fill="${fg}">${v.toLocaleString()}${esc(unit)}</text>`;
+      });
+      return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">${body}</svg>`;
+    }
+
+    const padL = 58, padR = 24, padT = 34, padB = 48;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    let grid = '';
+    for (let g = 0; g <= 4; g++) {
+      const gy = padT + (plotH * g) / 4;
+      const gv = Math.round(maxVal * (1 - g / 4));
+      grid += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + plotW}" y2="${gy.toFixed(1)}" stroke="${gridCol}" stroke-dasharray="${g === 4 ? '' : '4 4'}"/>`;
+      grid += `<text x="${padL - 10}" y="${(gy + 5).toFixed(1)}" font-size="12" text-anchor="end" fill="${muted}">${gv.toLocaleString()}</text>`;
+    }
+
+    if (type === 'line') {
+      const step = values.length > 1 ? plotW / (values.length - 1) : plotW;
+      const pts = values.map((v, i) => ({
+        x: padL + i * step,
+        y: padT + plotH - (Math.max(0, v) / maxVal) * plotH,
+        v,
+      }));
+      const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+      const mainCol = palette[1] || palette[0];
+      let dots = '';
+      pts.forEach((p, i) => {
+        dots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="${mainCol}" stroke="${theme.surface}" stroke-width="3"/>`;
+        dots += `<text x="${p.x.toFixed(1)}" y="${Math.max(18, p.y - 12).toFixed(1)}" font-size="14" font-weight="800" text-anchor="middle" fill="${fg}">${p.v.toLocaleString()}${esc(unit)}</text>`;
+        dots += `<text x="${p.x.toFixed(1)}" y="${padT + plotH + 26}" font-size="14" font-weight="600" text-anchor="middle" fill="${muted}">${esc(labels[i] || '')}</text>`;
+      });
+      return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">
+        ${grid}
+        <path d="${areaPath}" fill="${mainCol}" opacity="0.14"/>
+        <path d="${linePath}" fill="none" stroke="${mainCol}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        ${dots}
+      </svg>`;
+    }
+
+    // Default vertical bar
+    const step = plotW / Math.max(1, values.length);
+    const bw = Math.min(72, Math.max(24, step * 0.56));
+    let bars = '';
+    values.forEach((v, i) => {
+      const bh = (Math.max(0, v) / maxVal) * plotH;
+      const x = padL + i * step + (step - bw) / 2;
+      const y = padT + plotH - bh;
+      const col = palette[i % palette.length];
+      bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(4, bh).toFixed(1)}" rx="7" fill="${col}"/>`;
+      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${Math.max(18, y - 10).toFixed(1)}" font-size="14" font-weight="800" text-anchor="middle" fill="${fg}">${v.toLocaleString()}${esc(unit)}</text>`;
+      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${padT + plotH + 26}" font-size="14" font-weight="600" text-anchor="middle" fill="${muted}">${esc(labels[i] || '')}</text>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">${grid}${bars}</svg>`;
+  }
+
+  root.NewtHtmlSlidesCatalog = {
+    THEMES,
+    CATEGORIES,
+    SLIDE_TYPES,
+    getTypeDef,
+    createSlide,
+    getStarterTemplates,
+    renderChartSvg,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

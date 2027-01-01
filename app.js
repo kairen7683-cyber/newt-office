@@ -85,13 +85,18 @@ window.addEventListener('DOMContentLoaded', () => {
   if (window.NewtPdfStudio && typeof window.NewtPdfStudio.init === 'function') {
     window.NewtPdfStudio.init();
   }
+  if (window.NewtHtmlSlides && typeof window.NewtHtmlSlides.init === 'function') {
+    window.NewtHtmlSlides.init();
+  }
 
-  // Open draft/pdf mode automatically via ?mode=... or shared #doc=... link
+  // Open draft/pdf/slides mode automatically via ?mode=... or shared #doc=... link
   const params = new URLSearchParams(window.location.search);
   if (params.get('mode') === 'draft' || (window.location.hash || '').startsWith('#doc=')) {
     switchOfficeMode('draft');
   } else if (params.get('mode') === 'pdf') {
     switchOfficeMode('pdf');
+  } else if (params.get('mode') === 'slides') {
+    switchOfficeMode('slides');
   }
 
   // Restore saved ribbon collapse state
@@ -155,6 +160,8 @@ function handleUndo() {
     execWordCmd('undo');
   } else if (currentMode === 'ppt') {
     undoPpt();
+  } else if (currentMode === 'slides' && window.NewtHtmlSlides) {
+    window.NewtHtmlSlides.undo();
   } else {
     document.execCommand('undo');
   }
@@ -167,6 +174,8 @@ function handleRedo() {
     execWordCmd('redo');
   } else if (currentMode === 'ppt') {
     redoPpt();
+  } else if (currentMode === 'slides' && window.NewtHtmlSlides) {
+    window.NewtHtmlSlides.redo();
   } else {
     document.execCommand('redo');
   }
@@ -176,8 +185,8 @@ function handleRedo() {
 function switchOfficeMode(mode) {
   currentMode = mode;
 
-  // 1. Body Theme Class (MS Excel Green / MS Word Blue / MS PPT Orange / Draft Navy / PDF Red)
-  document.body.classList.remove('theme-excel', 'theme-word', 'theme-ppt', 'theme-draft', 'theme-pdf');
+  // 1. Body Theme Class (MS Excel Green / MS Word Blue / MS PPT Orange / Draft Navy / PDF Red / Slides Indigo)
+  document.body.classList.remove('theme-excel', 'theme-word', 'theme-ppt', 'theme-draft', 'theme-pdf', 'theme-slides');
   document.body.classList.add(`theme-${mode}`);
 
   // 2. Titlebar App Brand & Chip Active State
@@ -247,6 +256,15 @@ function switchOfficeMode(mode) {
     specialTabLabel.textContent = 'AI 및 변환';
     if (window.NewtPdfStudio && typeof window.NewtPdfStudio.onEnterMode === 'function') {
       window.NewtPdfStudio.onEnterMode();
+    }
+  } else if (mode === 'slides') {
+    brandEl.textContent = 'HTML Slides';
+    extEl.textContent = '.html';
+    dlLabel.textContent = '.html 저장';
+    layoutTabLabel.textContent = '테마 디자인';
+    specialTabLabel.textContent = '발표 및 변환';
+    if (window.NewtHtmlSlides && typeof window.NewtHtmlSlides.onEnterMode === 'function') {
+      window.NewtHtmlSlides.onEnterMode();
     }
   }
 
@@ -343,6 +361,8 @@ function setWorkspaceZoom(val) {
     window.NewtDraftPlanner.setExternalZoom(workspaceZoom);
   } else if (currentMode === 'pdf' && window.NewtPdfStudio && typeof window.NewtPdfStudio.setExternalZoom === 'function') {
     window.NewtPdfStudio.setExternalZoom(workspaceZoom);
+  } else if (currentMode === 'slides' && window.NewtHtmlSlides && typeof window.NewtHtmlSlides.setExternalZoom === 'function') {
+    window.NewtHtmlSlides.setExternalZoom(workspaceZoom);
   }
   window.dispatchEvent(new CustomEvent('newoffice:zoomchange', { detail: { zoom: workspaceZoom } }));
 }
@@ -357,6 +377,7 @@ function downloadCurrentDocument() {
   else if (currentMode === 'ppt') exportPptxFile();
   else if (currentMode === 'draft' && window.NewtDraftPlanner) window.NewtDraftPlanner.exportDoc('both');
   else if (currentMode === 'pdf' && window.NewtPdfStudio) window.NewtPdfStudio.downloadPdf();
+  else if (currentMode === 'slides' && window.NewtHtmlSlides) window.NewtHtmlSlides.exportHtml();
 }
 
 function createNewDocument() {
@@ -411,6 +432,9 @@ function createNewDocument() {
   } else if (currentMode === 'pdf' && window.NewtPdfStudio) {
     unlinkCloud();
     window.NewtPdfStudio.createBlankPdf();
+  } else if (currentMode === 'slides' && window.NewtHtmlSlides) {
+    unlinkCloud();
+    window.NewtHtmlSlides.createNewDeck();
   } else if (currentMode === 'draft' && window.NewtDraftPlanner) {
     window.NewtDraftPlanner.createBlankDraft(true);
   }
@@ -2935,8 +2959,12 @@ async function openOfficeFile(file) {
       switchOfficeMode('word');
       await importDocxFile(file);
     } else if (['doc', 'html', 'htm', 'txt'].includes(ext)) {
-      switchOfficeMode('word');
       const text = await file.text();
+      if (['html', 'htm'].includes(ext) && text.includes('newtslides-deck-data') && window.NewtHtmlSlides) {
+        switchOfficeMode('slides');
+        if (window.NewtHtmlSlides.importHtmlString(text, baseName)) return;
+      }
+      switchOfficeMode('word');
       const editor = document.getElementById('wordPageEditor');
       if (ext === 'txt') {
         editor.innerHTML = text

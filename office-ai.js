@@ -770,6 +770,7 @@
     ppt: { key: 'ppt', letter: 'P', label: 'PPT', saveLabel: 'PPT 저장' },
     draft: { key: 'draft', letter: '기', label: '기안', saveLabel: '기안 저장' },
     pdf: { key: 'pdf', letter: 'PDF', label: 'PDF', saveLabel: 'PDF 저장' },
+    slides: { key: 'slides', letter: 'H', label: 'SLIDES', saveLabel: 'HTML 저장' },
   };
   function getCloudModeMeta(mode) {
     return CLOUD_MODE_META[String(mode || 'excel').toLowerCase()] || CLOUD_MODE_META.excel;
@@ -882,6 +883,8 @@
           : (wordEl ? wordEl.innerHTML : '');
         if (mode === 'draft' && window.NewtDraftPlanner && typeof window.NewtDraftPlanner.buildExportDocumentBody === 'function') {
           wordHtml = window.NewtDraftPlanner.buildExportDocumentBody('both');
+        } else if (mode === 'slides' && window.NewtHtmlSlides && typeof window.NewtHtmlSlides.getStandaloneHtml === 'function') {
+          wordHtml = window.NewtHtmlSlides.getStandaloneHtml();
         }
         let pptxBase64 = null;
         if (mode === 'ppt' && typeof window.buildPptxBase64 === 'function') {
@@ -992,7 +995,7 @@
       if (!bar) return;
       bar.textContent = '';
       const items = this._cachedFiles || [];
-      const counts = { all: items.length, excel: 0, word: 0, ppt: 0, pdf: 0 };
+      const counts = { all: items.length, excel: 0, word: 0, ppt: 0, pdf: 0, slides: 0 };
       items.forEach((d) => {
         const k = getCloudModeMeta(d.mode).key;
         if (counts[k] !== undefined) counts[k] += 1;
@@ -1003,6 +1006,7 @@
         { key: 'word', label: `Word (${counts.word})` },
         { key: 'ppt', label: `PPT (${counts.ppt})` },
         { key: 'pdf', label: `PDF (${counts.pdf})` },
+        { key: 'slides', label: `HTML (${counts.slides})` },
       ];
       tabs.forEach((t) => {
         const btn = document.createElement('button');
@@ -2447,6 +2451,41 @@
 
     const closeModal = () => closeOverlay('officeFormatModal');
 
+    if (activeMode === 'slides') {
+      if (titleEl) titleEl.textContent = 'HTML 슬라이드 도구';
+      body.appendChild(el('div', {}, [
+        el('div', { className: 'fmt-section-title', textContent: '슬라이드 · AI' }),
+        el('div', { className: 'fmt-grid' }, [
+          makeFmtBtn('plus', '새 슬라이드', () => { closeModal(); window.NewtHtmlSlides?.openLayoutPicker('add'); }),
+          makeFmtBtn('layers', '레이아웃', () => { closeModal(); window.NewtHtmlSlides?.openLayoutPicker('convert'); }),
+          makeFmtBtn('sparkles', 'AI 생성', () => { closeModal(); window.NewtHtmlSlides?.openAiModal(); }),
+          makeFmtBtn('play', '발표 시작', () => { closeModal(); window.NewtHtmlSlides?.startPresentation(false); }),
+          makeFmtBtn('undo', '취소', () => window.NewtHtmlSlides?.undo()),
+          makeFmtBtn('redo', '다시', () => window.NewtHtmlSlides?.redo()),
+          makeFmtBtn('copyPlus', '복제', () => { window.NewtHtmlSlides?.duplicateSlide(); closeModal(); }),
+          makeFmtBtn('trash', '삭제', () => { window.NewtHtmlSlides?.deleteSlide(); closeModal(); }),
+        ]),
+      ]));
+      body.appendChild(el('div', {}, [
+        el('div', { className: 'fmt-section-title', textContent: '테마 · 템플릿 · 파일' }),
+        el('div', { className: 'fmt-grid fmt-grid-3' }, [
+          makeFmtBtn(null, '네이비', () => { window.NewtHtmlSlides?.setTheme('navy'); closeModal(); }),
+          makeFmtBtn(null, '화이트', () => { window.NewtHtmlSlides?.setTheme('clean'); closeModal(); }),
+          makeFmtBtn(null, '다크 테크', () => { window.NewtHtmlSlides?.setTheme('dark'); closeModal(); }),
+          makeFmtBtn(null, '에메랄드', () => { window.NewtHtmlSlides?.setTheme('emerald'); closeModal(); }),
+          makeFmtBtn(null, '코랄', () => { window.NewtHtmlSlides?.setTheme('coral'); closeModal(); }),
+          makeFmtBtn(null, '웜 샌드', () => { window.NewtHtmlSlides?.setTheme('sand'); closeModal(); }),
+        ]),
+        el('div', { className: 'fmt-grid fmt-grid-2', style: 'margin-top:8px;' }, [
+          makeFmtBtn('fileText', '템플릿 갤러리', () => { closeModal(); window.NewtHtmlSlides?.openTemplateModal(); }),
+          makeFmtBtn('download', '.html 저장', () => { closeModal(); window.NewtHtmlSlides?.exportHtml(); }),
+          makeFmtBtn('layers', '앱 전환', () => { closeModal(); toggleWaffleMenu(new Event('click')); }),
+          makeFmtBtn('folderOpen', '파일 열기', () => { closeModal(); triggerGlobalFileOpen(); }),
+        ]),
+      ]));
+      return;
+    }
+
     if (activeMode === 'pdf') {
       if (titleEl) titleEl.textContent = 'PDF 편집 · 변환 · AI 도구';
       body.appendChild(el('div', {}, [
@@ -2773,7 +2812,7 @@
   }
 
   function updateThemeColorMeta(mode) {
-    const colors = { excel: '#217346', word: '#2b579a', ppt: '#b7472a', draft: '#1e3a5f' };
+    const colors = { excel: '#217346', word: '#2b579a', ppt: '#b7472a', draft: '#1e3a5f', pdf: '#c62828', slides: '#4f46e5' };
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta && colors[mode]) meta.setAttribute('content', colors[mode]);
   }
@@ -2840,7 +2879,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v25';
+        const key = 'newtoffice_sw_reloaded_v26';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
@@ -3027,6 +3066,7 @@
       this._bindContainer(document.getElementById('wordScrollContainer'));
       this._bindContainer(document.querySelector('.ppt-center-column'));
       this._bindContainer(document.getElementById('pdfCanvasScroll'));
+      this._bindContainer(document.getElementById('hsStageScroll'));
       this._bindContainer(document.getElementById('draftRightScroll'));
     },
   };

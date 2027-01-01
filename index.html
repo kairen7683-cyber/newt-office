@@ -11,10 +11,11 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=20270101v25" />
-  <link rel="stylesheet" href="mobile.css?v=20270101v25" />
-  <link rel="stylesheet" href="draft-planner.css?v=20270101v25" />
-  <link rel="stylesheet" href="pdf-studio.css?v=20270101v25" />
+  <link rel="stylesheet" href="style.css?v=20270101v26" />
+  <link rel="stylesheet" href="mobile.css?v=20270101v26" />
+  <link rel="stylesheet" href="draft-planner.css?v=20270101v26" />
+  <link rel="stylesheet" href="pdf-studio.css?v=20270101v26" />
+  <link rel="stylesheet" href="html-slides.css?v=20270101v26" />
 </head>
 <body class="theme-excel">
 
@@ -70,6 +71,9 @@
         </button>
         <button class="app-switch-chip" data-mode="pdf" onclick="switchOfficeMode('pdf')">
           <span class="chip-icon pdf-bg">P</span> PDF
+        </button>
+        <button class="app-switch-chip" data-mode="slides" onclick="switchOfficeMode('slides')">
+          <span class="chip-icon slides-bg">H</span> HTML슬라이드
         </button>
       </div>
 
@@ -135,6 +139,13 @@
         <div class="waffle-meta">
           <strong>PDF 스튜디오</strong>
           <span>열람 · 서명 · 병합/분리 · AI 요약/추출</span>
+        </div>
+      </button>
+      <button class="waffle-item" onclick="switchOfficeMode('slides'); closeWaffleMenu();">
+        <div class="waffle-icon slides-bg" style="font-size:12px;">H</div>
+        <div class="waffle-meta">
+          <strong>HTML 슬라이드</strong>
+          <span>16종 블록형 발표 · 차트 · AI 생성 · .html 저장</span>
         </div>
       </button>
     </div>
@@ -1531,6 +1542,116 @@
         </div>
       </div>
 
+      <!-- ==================== [HTML SLIDES RIBBON PANELS] ==================== -->
+      <div class="app-ribbon-group" data-app-ribbon="slides">
+        <!-- SLIDES > HOME -->
+        <div class="ribbon-panel active" data-rpanel="home">
+          <div class="r-group">
+            <div class="r-controls">
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.undo()">↶ 실행 취소</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.redo()">↷ 다시 실행</button>
+              </div>
+              <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.openLayoutPicker('add')">
+                <span class="r-big-icon">➕</span>
+                <span>새 슬라이드</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.openLayoutPicker('convert')">
+                <span class="r-big-icon">⊞</span>
+                <span>레이아웃</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.openAiModal()">
+                <span class="r-big-icon">✨</span>
+                <span>AI 덱 생성</span>
+              </button>
+            </div>
+            <div class="r-group-title">슬라이드 · AI</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtHtmlSlides.openTemplateModal()">
+                <span class="r-big-icon">📑</span>
+                <span>템플릿</span>
+              </button>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.duplicateSlide()">⧉ 복제</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.deleteSlide()">🗑 삭제</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.moveSlide(-1)">▲ 위로</button>
+                <button class="r-small-row-btn" onclick="NewtHtmlSlides.moveSlide(1)">▼ 아래로</button>
+              </div>
+            </div>
+            <div class="r-group-title">구성 · 정리</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(false)">
+                <span class="r-big-icon">▶️</span>
+                <span>발표(F5)</span>
+              </button>
+              <button class="r-big-btn highlight-save-big" onclick="NewtHtmlSlides.exportHtml()">
+                <span class="r-big-icon">💾</span>
+                <span>.html 저장</span>
+              </button>
+              <button class="r-big-btn" onclick="window.open('./slides.html','_blank')">
+                <span class="r-big-icon">↗</span>
+                <span>독립 창</span>
+              </button>
+            </div>
+            <div class="r-group-title">발표 · 내보내기</div>
+          </div>
+        </div>
+
+        <!-- SLIDES > INSERT -->
+        <div class="ribbon-panel" data-rpanel="insert">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('exec_summary')"><span class="r-big-icon">▤</span><span>임원 요약</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('kpi')"><span class="r-big-icon">％</span><span>KPI 지표</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('chart')"><span class="r-big-icon">📊</span><span>차트</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('table')"><span class="r-big-icon">▦</span><span>비교표</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('two_col')"><span class="r-big-icon">◫</span><span>2단 비교</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('swot')"><span class="r-big-icon">⊞</span><span>SWOT</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('process')"><span class="r-big-icon">→</span><span>프로세스</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.addSlide('timeline')"><span class="r-big-icon">⋯</span><span>타임라인</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.openLayoutPicker('add')"><span class="r-big-icon">＋</span><span>16종 전체</span></button>
+            </div>
+            <div class="r-group-title">슬라이드 유형 빠른 추가</div>
+          </div>
+        </div>
+
+        <!-- SLIDES > DESIGN -->
+        <div class="ribbon-panel" data-rpanel="layout">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="ppt-theme-swatch" style="background:#1e3a5f;color:#fff;" onclick="NewtHtmlSlides.setTheme('navy')">네이비</button>
+              <button class="ppt-theme-swatch" style="background:#ffffff;color:#0f172a;" onclick="NewtHtmlSlides.setTheme('clean')">화이트</button>
+              <button class="ppt-theme-swatch" style="background:#0b1120;color:#38bdf8;" onclick="NewtHtmlSlides.setTheme('dark')">다크 테크</button>
+              <button class="ppt-theme-swatch" style="background:#065f46;color:#ecfdf5;" onclick="NewtHtmlSlides.setTheme('emerald')">에메랄드</button>
+              <button class="ppt-theme-swatch" style="background:#9a3412;color:#fff7ed;" onclick="NewtHtmlSlides.setTheme('coral')">코랄</button>
+              <button class="ppt-theme-swatch" style="background:#faf8f4;color:#292524;" onclick="NewtHtmlSlides.setTheme('sand')">웜 샌드</button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.toggleCurrentVariant()"><span class="r-big-icon">◐</span><span>강조 반전</span></button>
+            </div>
+            <div class="r-group-title">테마 및 강조 스타일</div>
+          </div>
+        </div>
+
+        <!-- SLIDES > SPECIAL -->
+        <div class="ribbon-panel" data-rpanel="special">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(true)"><span class="r-big-icon">⏮</span><span>처음부터</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.startPresentation(false)"><span class="r-big-icon">▶</span><span>현재부터</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.convertFromWord()"><span class="r-big-icon">W</span><span>Word→슬라이드</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.convertFromExcel()"><span class="r-big-icon">X</span><span>Excel→슬라이드</span></button>
+              <button class="r-big-btn" onclick="NewtHtmlSlides.openTemplateModal()"><span class="r-big-icon">📑</span><span>템플릿 갤러리</span></button>
+            </div>
+            <div class="r-group-title">발표 · 문서 변환</div>
+          </div>
+        </div>
+      </div>
+
     </div>
   </section>
 
@@ -1635,6 +1756,9 @@
 
     <!-- ==================== VIEW 5: PDF STUDIO ==================== -->
     <section id="view-pdf" class="office-view" aria-label="PDF 뷰어 및 편집 스튜디오"></section>
+
+    <!-- ==================== VIEW 6: HTML SLIDES STUDIO ==================== -->
+    <section id="view-slides" class="office-view" aria-label="HTML 프레젠테이션 스튜디오"></section>
 
   </main>
 
@@ -1845,12 +1969,15 @@
   <div id="officeMobileSuiteRoot"></div>
 
   <!-- Main Instant App Script -->
-  <script src="xlsx-style.js?v=20270101v25"></script>
-  <script src="docx-style.js?v=20270101v25"></script>
-  <script src="app.js?v=20270101v25"></script>
-  <script src="draft-planner.js?v=20270101v25"></script>
-  <script src="pdf-studio.js?v=20270101v25"></script>
-  <script src="office-ai.js?v=20270101v25"></script>
+  <script src="xlsx-style.js?v=20270101v26"></script>
+  <script src="docx-style.js?v=20270101v26"></script>
+  <script src="app.js?v=20270101v26"></script>
+  <script src="draft-planner.js?v=20270101v26"></script>
+  <script src="pdf-studio.js?v=20270101v26"></script>
+  <script src="html-slides-catalog.js?v=20270101v26"></script>
+  <script src="html-slides-renderer.js?v=20270101v26"></script>
+  <script src="html-slides.js?v=20270101v26"></script>
+  <script src="office-ai.js?v=20270101v26"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>
