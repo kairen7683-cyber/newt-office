@@ -41,6 +41,11 @@ body.theme-draft {
   --no-accent-dark: #152b47;
   --no-accent-soft: #eaf0f8;
 }
+body.theme-pdf {
+  --no-accent: #c62828;
+  --no-accent-dark: #9b1c1c;
+  --no-accent-soft: #fdecec;
+}
 
 body {
   height: var(--vvh, 100dvh);
@@ -1208,6 +1213,9 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-filter-pill.mode-ppt.active {
   background: #b7472a;
 }
+.cloud-filter-pill.mode-pdf.active {
+  background: #c62828;
+}
 .cloud-doc-list {
   display: flex;
   flex-direction: column;
@@ -1254,6 +1262,13 @@ body:not(.theme-excel) .office-ai-dock {
   border-color: #1e3a5f;
   background: #eef3f9;
 }
+.cloud-doc-item.mode-pdf {
+  border-left-color: #c62828;
+}
+.cloud-doc-item.mode-pdf.active {
+  border-color: #c62828;
+  background: #fef2f2;
+}
 .cloud-doc-icon {
   width: 34px;
   height: 34px;
@@ -1271,6 +1286,7 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-doc-icon.mode-word { background: #2b579a; }
 .cloud-doc-icon.mode-ppt { background: #b7472a; }
 .cloud-doc-icon.mode-draft { background: #1e3a5f; }
+.cloud-doc-icon.mode-pdf { background: #c62828; font-size: 10.5px; letter-spacing: 0.01em; }
 .cloud-doc-meta {
   min-width: 0;
   flex: 1;
@@ -1307,6 +1323,7 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-mode-pill.mode-word { background: #e6eef9; color: #1e4178; }
 .cloud-mode-pill.mode-ppt { background: #fbeae5; color: #8c341d; }
 .cloud-mode-pill.mode-draft { background: #e7edf5; color: #152b47; }
+.cloud-mode-pill.mode-pdf { background: #fdecec; color: #9b1c1c; }
 .cloud-doc-info {
   font-size: 11px;
   color: var(--no-text-muted);
@@ -1353,6 +1370,10 @@ body:not(.theme-excel) .office-ai-dock {
 .cloud-mini-btn.load.mode-draft {
   background: #1e3a5f;
   border-color: #1e3a5f;
+}
+.cloud-mini-btn.load.mode-pdf {
+  background: #c62828;
+  border-color: #c62828;
 }
 .cloud-mini-btn.del {
   color: var(--no-danger);
@@ -1599,8 +1620,12 @@ body:not(.theme-excel) .office-ai-dock {
   /* Hide desktop statusbar in Excel/Word/PPT mobile view to reclaim editing space */
   body.theme-excel .ms-statusbar,
   body.theme-word .ms-statusbar,
-  body.theme-ppt .ms-statusbar {
+  body.theme-ppt .ms-statusbar,
+  body.theme-pdf .ms-statusbar {
     display: none;
+  }
+  body.theme-pdf .office-ai-dock {
+    display: none !important;
   }
 
   /* Mobile Word layout */
@@ -1690,6 +1715,9 @@ body:not(.theme-excel) .office-ai-dock {
   }
   body.theme-draft .office-toast {
     bottom: calc(64px + var(--safe-bottom, 0px)) !important;
+  }
+  body.theme-pdf .office-toast {
+    bottom: calc(62px + var(--safe-bottom, 0px)) !important;
   }
 }
 

@@ -61,11 +61,16 @@ window.addEventListener('DOMContentLoaded', () => {
   if (window.NewtDraftPlanner && typeof window.NewtDraftPlanner.init === 'function') {
     window.NewtDraftPlanner.init();
   }
+  if (window.NewtPdfStudio && typeof window.NewtPdfStudio.init === 'function') {
+    window.NewtPdfStudio.init();
+  }
 
-  // Open draft mode automatically via ?mode=draft or shared #doc=... link
+  // Open draft/pdf mode automatically via ?mode=... or shared #doc=... link
   const params = new URLSearchParams(window.location.search);
   if (params.get('mode') === 'draft' || (window.location.hash || '').startsWith('#doc=')) {
     switchOfficeMode('draft');
+  } else if (params.get('mode') === 'pdf') {
+    switchOfficeMode('pdf');
   }
 
   // Restore saved ribbon collapse state
@@ -146,8 +151,8 @@ function handleRedo() {
 function switchOfficeMode(mode) {
   currentMode = mode;
 
-  // 1. Body Theme Class (MS Excel Green / MS Word Blue / MS PPT Orange / Draft Navy)
-  document.body.classList.remove('theme-excel', 'theme-word', 'theme-ppt', 'theme-draft');
+  // 1. Body Theme Class (MS Excel Green / MS Word Blue / MS PPT Orange / Draft Navy / PDF Red)
+  document.body.classList.remove('theme-excel', 'theme-word', 'theme-ppt', 'theme-draft', 'theme-pdf');
   document.body.classList.add(`theme-${mode}`);
 
   // 2. Titlebar App Brand & Chip Active State
@@ -207,6 +212,15 @@ function switchOfficeMode(mode) {
     if (metEl) metEl.textContent = '실시간 동기화';
     if (window.NewtDraftPlanner && typeof window.NewtDraftPlanner.onEnterMode === 'function') {
       window.NewtDraftPlanner.onEnterMode();
+    }
+  } else if (mode === 'pdf') {
+    brandEl.textContent = 'PDF';
+    extEl.textContent = '.pdf';
+    dlLabel.textContent = '.pdf 저장';
+    layoutTabLabel.textContent = '보기 및 검색';
+    specialTabLabel.textContent = 'AI 및 변환';
+    if (window.NewtPdfStudio && typeof window.NewtPdfStudio.onEnterMode === 'function') {
+      window.NewtPdfStudio.onEnterMode();
     }
   }
 
@@ -293,6 +307,8 @@ function setWorkspaceZoom(val) {
   }
   if (currentMode === 'draft' && window.NewtDraftPlanner && typeof window.NewtDraftPlanner.setExternalZoom === 'function') {
     window.NewtDraftPlanner.setExternalZoom(workspaceZoom);
+  } else if (currentMode === 'pdf' && window.NewtPdfStudio && typeof window.NewtPdfStudio.setExternalZoom === 'function') {
+    window.NewtPdfStudio.setExternalZoom(workspaceZoom);
   }
   window.dispatchEvent(new CustomEvent('newoffice:zoomchange', { detail: { zoom: workspaceZoom } }));
 }
@@ -306,6 +322,7 @@ function downloadCurrentDocument() {
   else if (currentMode === 'word') exportWordDoc();
   else if (currentMode === 'ppt') exportPptxFile();
   else if (currentMode === 'draft' && window.NewtDraftPlanner) window.NewtDraftPlanner.exportDoc('both');
+  else if (currentMode === 'pdf' && window.NewtPdfStudio) window.NewtPdfStudio.downloadPdf();
 }
 
 function createNewDocument() {
@@ -357,6 +374,9 @@ function createNewDocument() {
     savePptState();
     renderPptWorkspace();
     showToast('새 PowerPoint 프레젠테이션이 생성되었습니다.');
+  } else if (currentMode === 'pdf' && window.NewtPdfStudio) {
+    unlinkCloud();
+    window.NewtPdfStudio.createBlankPdf();
   } else if (currentMode === 'draft' && window.NewtDraftPlanner) {
     window.NewtDraftPlanner.createBlankDraft(true);
   }
@@ -2301,6 +2321,9 @@ async function openOfficeFile(file) {
     } else if (['pptx'].includes(ext)) {
       switchOfficeMode('ppt');
       await importPptxFile(file);
+    } else if (ext === 'pdf' && window.NewtPdfStudio) {
+      switchOfficeMode('pdf');
+      await window.NewtPdfStudio.loadPdfFile(file);
     } else if (ext === 'json' && window.NewtDraftPlanner) {
       const raw = await file.text();
       window.NewtDraftPlanner.importJsonText(raw);

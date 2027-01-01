@@ -583,6 +583,7 @@
     panelTop: ['M3 3h18v18H3z', 'M3 9h18'],
     table: ['M3 5h18v14H3z', 'M3 10h18', 'M10 10v9'],
     edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z'],
+    highlight: ['M9 11l-6 6v3h9l3-3', 'M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4'],
     trash: ['M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14H6L5 6'],
     copy: ['M9 9h11v11H9z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
     scissors: ['M6 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M6 12a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M20 4L8.12 15.88', 'M14.47 14.48L20 20', 'M8.12 8.12L12 12'],
@@ -763,6 +764,7 @@
     word: { key: 'word', letter: 'W', label: 'Word', saveLabel: 'Word 저장' },
     ppt: { key: 'ppt', letter: 'P', label: 'PPT', saveLabel: 'PPT 저장' },
     draft: { key: 'draft', letter: '기', label: '기안', saveLabel: '기안 저장' },
+    pdf: { key: 'pdf', letter: 'PDF', label: 'PDF', saveLabel: 'PDF 저장' },
   };
   function getCloudModeMeta(mode) {
     return CLOUD_MODE_META[String(mode || 'excel').toLowerCase()] || CLOUD_MODE_META.excel;
@@ -878,6 +880,11 @@
         if (mode === 'ppt' && typeof window.buildPptxBase64 === 'function') {
           try { pptxBase64 = await window.buildPptxBase64(); } catch (_) {}
         }
+        let pdfBase64 = null;
+        if (mode === 'pdf' && window.NewtPdfStudio && typeof window.NewtPdfStudio.getBakedPdfBase64 === 'function') {
+          pdfBase64 = await window.NewtPdfStudio.getBakedPdfBase64();
+          if (!pdfBase64) throw new Error('저장할 PDF 문서가 열려 있지 않습니다.');
+        }
         const payload = {
           title: (titleEl?.value || '문서1').trim() || '문서1',
           mode,
@@ -886,6 +893,7 @@
           word_html: wordHtml,
           ppt_deck: typeof pptDeck !== 'undefined' ? pptDeck : [],
           pptx_base64: pptxBase64,
+          pdf_base64: pdfBase64,
         };
         const res = await this.apiFetch('/api/office/vault/save', {
           method: 'POST',
@@ -946,7 +954,7 @@
         this.setCloudBtnState('synced', '연결됨');
         closeOverlay('cloudDocsModal');
         const ext = (fileName.split('.').pop() || '').toLowerCase();
-        const mKey = ['xlsx', 'xls', 'csv'].includes(ext) ? 'excel' : ext === 'pptx' ? 'ppt' : ext === 'json' ? 'draft' : 'word';
+        const mKey = ['xlsx', 'xls', 'csv'].includes(ext) ? 'excel' : ext === 'pptx' ? 'ppt' : ext === 'pdf' ? 'pdf' : ext === 'json' ? 'draft' : 'word';
         if (typeof showToast === 'function') {
           showToast(`[${getCloudModeMeta(mKey).label}] '${fileName}' 열기 완료`);
         }
@@ -977,7 +985,7 @@
       if (!bar) return;
       bar.textContent = '';
       const items = this._cachedFiles || [];
-      const counts = { all: items.length, excel: 0, word: 0, ppt: 0 };
+      const counts = { all: items.length, excel: 0, word: 0, ppt: 0, pdf: 0 };
       items.forEach((d) => {
         const k = getCloudModeMeta(d.mode).key;
         if (counts[k] !== undefined) counts[k] += 1;
@@ -987,6 +995,7 @@
         { key: 'excel', label: `Excel (${counts.excel})` },
         { key: 'word', label: `Word (${counts.word})` },
         { key: 'ppt', label: `PPT (${counts.ppt})` },
+        { key: 'pdf', label: `PDF (${counts.pdf})` },
       ];
       tabs.forEach((t) => {
         const btn = document.createElement('button');
@@ -2431,6 +2440,40 @@
 
     const closeModal = () => closeOverlay('officeFormatModal');
 
+    if (activeMode === 'pdf') {
+      if (titleEl) titleEl.textContent = 'PDF 편집 · 변환 · AI 도구';
+      body.appendChild(el('div', {}, [
+        el('div', { className: 'fmt-section-title', textContent: '주석 · 서명' }),
+        el('div', { className: 'fmt-grid' }, [
+          makeFmtBtn('type', '텍스트', () => { window.NewtPdfStudio?.setTool('text'); closeModal(); }),
+          makeFmtBtn('highlight', '형광펜', () => { window.NewtPdfStudio?.setTool('highlight'); closeModal(); }),
+          makeFmtBtn('edit', '서명', () => { closeModal(); window.NewtPdfStudio?.openSignatureModal(); }),
+          makeFmtBtn('undo', '주석 취소', () => { window.NewtPdfStudio?.undoAnnotation(); }),
+        ]),
+      ]));
+      body.appendChild(el('div', {}, [
+        el('div', { className: 'fmt-section-title', textContent: '페이지 정리 (병합 · 분리 · 회전)' }),
+        el('div', { className: 'fmt-grid fmt-grid-2' }, [
+          makeFmtBtn('plus', 'PDF 병합', () => { closeModal(); window.NewtPdfStudio?.triggerMergePdf(); }),
+          makeFmtBtn('scissors', '페이지 추출', () => { closeModal(); window.NewtPdfStudio?.extractPagesPrompt(); }),
+          makeFmtBtn('redo', '90° 회전', () => { window.NewtPdfStudio?.rotateCurrentPage(); closeModal(); }),
+          makeFmtBtn('trash', '페이지 삭제', () => { window.NewtPdfStudio?.deleteCurrentPage(); closeModal(); }),
+        ]),
+      ]));
+      body.appendChild(el('div', {}, [
+        el('div', { className: 'fmt-section-title', textContent: 'AI · 오피스 변환 · 파일' }),
+        el('div', { className: 'fmt-grid fmt-grid-2' }, [
+          makeFmtBtn('sparkles', 'AI 요약 · 질문', () => { closeModal(); window.NewtPdfStudio?.openAiModal(); }),
+          makeFmtBtn('fileText', 'PDF → Word', () => { closeModal(); window.NewtPdfStudio?.sendPdfToWord(); }),
+          makeFmtBtn('grid', 'PDF 표 → Excel', () => { closeModal(); window.NewtPdfStudio?.extractPdfTablesToExcel(); }),
+          makeFmtBtn('download', '.pdf 저장', () => { closeModal(); window.NewtPdfStudio?.downloadPdf(); }),
+          makeFmtBtn('filePlus', '빈 PDF 만들기', () => { closeModal(); window.NewtPdfStudio?.createBlankPdf(); }),
+          makeFmtBtn('layers', '앱 전환', () => { closeModal(); toggleWaffleMenu(new Event('click')); }),
+        ]),
+      ]));
+      return;
+    }
+
     if (activeMode === 'word') {
       if (titleEl) titleEl.textContent = 'Word 문서 서식 및 도구';
       body.appendChild(el('div', {}, [
@@ -2487,6 +2530,7 @@
           makeFmtBtn('filePlus', '새 파일 만들기', () => { closeModal(); createNewDocument(); }),
           makeFmtBtn('folderOpen', '문서 열기', () => { closeModal(); triggerGlobalFileOpen(); }),
           makeFmtBtn('download', '.doc 저장', () => { closeModal(); exportWordDoc(); }),
+          makeFmtBtn('fileText', 'PDF 변환 저장', () => { closeModal(); window.NewtPdfStudio?.exportCurrentOfficeAsPdf(false); }),
           makeFmtBtn('printer', '인쇄 / PDF', () => { closeModal(); printWordDocument(); }),
           makeFmtBtn('fileText', '글자 수 확인', () => { closeModal(); alertWordCountReport(); }),
           makeFmtBtn('layers', '앱 전환 (X / W / P)', () => { closeModal(); toggleWaffleMenu(new Event('click')); }),
@@ -2516,6 +2560,7 @@
           makeFmtBtn('plus', '붙임 포함 전환', () => { closeModal(); window.NewtDraftPlanner?.toggleAttachment(); }),
           makeFmtBtn('undo', '자동작성 복원', () => { closeModal(); window.NewtDraftPlanner?.restoreAutoDraft(); }),
           makeFmtBtn('download', '.doc 저장', () => { closeModal(); window.NewtDraftPlanner?.exportDoc('both'); }),
+          makeFmtBtn('fileText', 'PDF 변환 저장', () => { closeModal(); window.NewtPdfStudio?.exportCurrentOfficeAsPdf(false); }),
           makeFmtBtn('printer', '인쇄 / PDF', () => { closeModal(); window.NewtDraftPlanner?.openExportModal(); }),
         ]),
       ]));
@@ -2576,6 +2621,7 @@
           makeFmtBtn('filePlus', '새 파일 만들기', () => { closeModal(); createNewDocument(); }),
           makeFmtBtn('folderOpen', '.pptx 열기', () => { closeModal(); triggerGlobalFileOpen(); }),
           makeFmtBtn('download', '.pptx 저장', () => { closeModal(); exportPptxFile(); }),
+          makeFmtBtn('fileText', 'PDF 변환 저장', () => { closeModal(); window.NewtPdfStudio?.exportCurrentOfficeAsPdf(false); }),
           makeFmtBtn('layers', '앱 전환 (X / W / P)', () => { closeModal(); toggleWaffleMenu(new Event('click')); }),
         ]),
         el('div', { style: 'margin-top:8px;' }, [
@@ -2652,6 +2698,7 @@
         makeFmtBtn('filePlus', '새 파일 만들기', () => { closeModal(); createNewDocument(); }),
         makeFmtBtn('folderOpen', '엑셀/문서 열기', () => { closeModal(); triggerGlobalFileOpen(); }),
         makeFmtBtn('download', '.xlsx 저장', () => { closeModal(); exportExcelXLSX(); }),
+        makeFmtBtn('fileText', 'PDF 변환 저장', () => { closeModal(); window.NewtPdfStudio?.exportCurrentOfficeAsPdf(false); }),
         makeFmtBtn('fileText', 'CSV 저장', () => { closeModal(); exportExcelCSV(); }),
         makeFmtBtn('layers', '앱 전환 (X / W / P)', () => { closeModal(); toggleWaffleMenu(new Event('click')); }),
         makeFmtBtn('panelTop', 'PC 리본 펼치기', () => { document.body.classList.toggle('force-desktop-ribbon'); closeModal(); }),
@@ -2748,7 +2795,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v22';
+        const key = 'newtoffice_sw_reloaded_v23';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');

@@ -16,6 +16,10 @@
   --ms-ppt-dark: #8e351e;
   --ms-ppt-light: #fbece8;
 
+  --ms-pdf: #c62828;
+  --ms-pdf-dark: #9b1c1c;
+  --ms-pdf-light: #fdecec;
+
   --brand-primary: var(--ms-excel);
   --brand-dark: var(--ms-excel-dark);
   --brand-light: var(--ms-excel-light);
@@ -43,6 +47,17 @@ body.theme-ppt {
   --brand-primary: var(--ms-ppt);
   --brand-dark: var(--ms-ppt-dark);
   --brand-light: var(--ms-ppt-light);
+}
+
+body.theme-pdf {
+  --brand-primary: var(--ms-pdf);
+  --brand-dark: var(--ms-pdf-dark);
+  --brand-light: var(--ms-pdf-light);
+}
+
+.pdf-bg {
+  background: #c62828;
+  color: #ffffff;
 }
 
 * {

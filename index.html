@@ -11,9 +11,10 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=20261230v22" />
-  <link rel="stylesheet" href="mobile.css?v=20261230v22" />
-  <link rel="stylesheet" href="draft-planner.css?v=20261230v22" />
+  <link rel="stylesheet" href="style.css?v=20270101v23" />
+  <link rel="stylesheet" href="mobile.css?v=20270101v23" />
+  <link rel="stylesheet" href="draft-planner.css?v=20270101v23" />
+  <link rel="stylesheet" href="pdf-studio.css?v=20270101v23" />
 </head>
 <body class="theme-excel">
 
@@ -66,6 +67,9 @@
         </button>
         <button class="app-switch-chip" data-mode="draft" onclick="switchOfficeMode('draft')">
           <span class="chip-icon draft-bg">기</span> 기안
+        </button>
+        <button class="app-switch-chip" data-mode="pdf" onclick="switchOfficeMode('pdf')">
+          <span class="chip-icon pdf-bg">P</span> PDF
         </button>
       </div>
 
@@ -126,6 +130,13 @@
           <span>프로그램 계획서 → 내부기안 자동작성</span>
         </div>
       </button>
+      <button class="waffle-item" onclick="switchOfficeMode('pdf'); closeWaffleMenu();">
+        <div class="waffle-icon pdf-bg" style="font-size:11px;">PDF</div>
+        <div class="waffle-meta">
+          <strong>PDF 스튜디오</strong>
+          <span>열람 · 서명 · 병합/분리 · AI 요약/추출</span>
+        </div>
+      </button>
     </div>
     <div class="waffle-footer">
       <button class="waffle-file-btn" onclick="createNewDocument(); closeWaffleMenu();">
@@ -140,7 +151,7 @@
   </div>
 
   <!-- Hidden File Inputs -->
-  <input type="file" id="globalFileInput" hidden accept=".xlsx,.xls,.csv,.docx,.doc,.html,.txt,.pptx,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" />
+  <input type="file" id="globalFileInput" hidden accept=".xlsx,.xls,.csv,.docx,.doc,.html,.txt,.pptx,.json,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" />
   <input type="file" id="pptImgInput" hidden accept="image/*" onchange="handlePptImageFile(event)" />
 
   <!-- ==================== 2. MS OFFICE RIBBON MENU BAR ==================== -->
@@ -307,6 +318,10 @@
               <button class="r-big-btn highlight-save-big" onclick="exportExcelXLSX()">
                 <span class="r-big-icon">💾</span>
                 <span>.xlsx 저장</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(false)">
+                <span class="r-big-icon">📕</span>
+                <span>PDF 저장</span>
               </button>
             </div>
             <div class="r-group-title">함수 및 편집</div>
@@ -529,6 +544,10 @@
                 <span class="r-big-icon">💾</span>
                 <span>.doc 저장</span>
               </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(false)">
+                <span class="r-big-icon">📕</span>
+                <span>PDF 저장</span>
+              </button>
             </div>
             <div class="r-group-title">내보내기</div>
           </div>
@@ -679,6 +698,10 @@
               <button class="r-big-btn highlight-save-big" onclick="exportPptxFile()">
                 <span class="r-big-icon">💾</span>
                 <span>.pptx 저장</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(false)">
+                <span class="r-big-icon">📕</span>
+                <span>PDF 저장</span>
               </button>
             </div>
             <div class="r-group-title">발표 및 저장</div>
@@ -940,6 +963,10 @@
                 <span class="r-big-icon">💾</span>
                 <span>.doc 저장</span>
               </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(false)">
+                <span class="r-big-icon">📕</span>
+                <span>PDF 저장</span>
+              </button>
               <button class="r-big-btn" onclick="NewtDraftPlanner.openInNewtWord('both')">
                 <span class="r-big-icon">📝</span>
                 <span>Word로 열기</span>
@@ -950,6 +977,143 @@
               </button>
             </div>
             <div class="r-group-title">출력 및 공유</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== [PDF RIBBON PANELS] ==================== -->
+      <div class="app-ribbon-group" data-app-ribbon="pdf">
+        <!-- PDF > HOME -->
+        <div class="ribbon-panel active" data-rpanel="home">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="triggerGlobalFileOpen()">
+                <span class="r-big-icon">📂</span>
+                <span>PDF 열기</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.createBlankPdf()">
+                <span class="r-big-icon">📄</span>
+                <span>빈 PDF</span>
+              </button>
+              <button class="r-big-btn highlight-save-big" onclick="NewtPdfStudio.downloadPdf()">
+                <span class="r-big-icon">💾</span>
+                <span>.pdf 저장</span>
+              </button>
+            </div>
+            <div class="r-group-title">파일</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtPdfStudio.triggerMergePdf()">
+                <span class="r-big-icon">➕</span>
+                <span>병합</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.extractPagesPrompt()">
+                <span class="r-big-icon">✂️</span>
+                <span>페이지 추출</span>
+              </button>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtPdfStudio.rotateCurrentPage()">↻ 90° 회전</button>
+                <button class="r-small-row-btn" onclick="NewtPdfStudio.deleteCurrentPage()">🗑 페이지 삭제</button>
+              </div>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtPdfStudio.moveCurrentPage(-1)">◀ 앞으로 이동</button>
+                <button class="r-small-row-btn" onclick="NewtPdfStudio.moveCurrentPage(1)">▶ 뒤로 이동</button>
+              </div>
+            </div>
+            <div class="r-group-title">페이지 편집</div>
+          </div>
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtPdfStudio.openAiModal()">
+                <span class="r-big-icon">✨</span>
+                <span>AI 요약·질문</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.sendPdfToWord()">
+                <span class="r-big-icon">W</span>
+                <span>Word 추출</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.extractPdfTablesToExcel()">
+                <span class="r-big-icon">X</span>
+                <span>표 → Excel</span>
+              </button>
+            </div>
+            <div class="r-group-title">AI 및 변환</div>
+          </div>
+        </div>
+
+        <!-- PDF > INSERT -->
+        <div class="ribbon-panel" data-rpanel="insert">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtPdfStudio.setTool('text')">
+                <span class="r-big-icon">T</span>
+                <span>텍스트 기입</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.setTool('highlight')">
+                <span class="r-big-icon">🖍️</span>
+                <span>형광펜</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.openSignatureModal()">
+                <span class="r-big-icon">✍️</span>
+                <span>자필 서명</span>
+              </button>
+              <div class="r-stack">
+                <button class="r-small-row-btn" onclick="NewtPdfStudio.undoAnnotation()">↩ 주석 취소</button>
+                <button class="r-small-row-btn" onclick="NewtPdfStudio.clearPageAnnotations()">🧹 페이지 비우기</button>
+              </div>
+            </div>
+            <div class="r-group-title">주석 및 서명</div>
+          </div>
+        </div>
+
+        <!-- PDF > LAYOUT -->
+        <div class="ribbon-panel" data-rpanel="layout">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtPdfStudio.toggleThumbnails()">
+                <span class="r-big-icon">🗂️</span>
+                <span>썸네일</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.stepPage(-1)">
+                <span class="r-big-icon">◀</span>
+                <span>이전 페이지</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.stepPage(1)">
+                <span class="r-big-icon">▶</span>
+                <span>다음 페이지</span>
+              </button>
+              <button class="r-big-btn" onclick="setWorkspaceZoom(100)">
+                <span class="r-big-icon">🔍</span>
+                <span>화면 맞춤</span>
+              </button>
+            </div>
+            <div class="r-group-title">보기 및 이동</div>
+          </div>
+        </div>
+
+        <!-- PDF > SPECIAL -->
+        <div class="ribbon-panel" data-rpanel="special">
+          <div class="r-group">
+            <div class="r-controls">
+              <button class="r-big-btn" onclick="NewtPdfStudio.openAiModal()">
+                <span class="r-big-icon">✨</span>
+                <span>AI 요약·질문</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.sendPdfToWord()">
+                <span class="r-big-icon">W</span>
+                <span>PDF → Word</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.extractPdfTablesToExcel()">
+                <span class="r-big-icon">X</span>
+                <span>PDF 표 → Excel</span>
+              </button>
+              <button class="r-big-btn" onclick="NewtPdfStudio.exportCurrentOfficeAsPdf(true)">
+                <span class="r-big-icon">☁️</span>
+                <span>클라우드 저장</span>
+              </button>
+            </div>
+            <div class="r-group-title">AI · 변환 · 클라우드</div>
           </div>
         </div>
       </div>
@@ -1052,6 +1216,9 @@
 
     <!-- ==================== VIEW 4: PROGRAM PLAN -> INTERNAL DRAFT ==================== -->
     <section id="view-draft" class="office-view" aria-label="프로그램 계획서 및 내부기안 자동작성"></section>
+
+    <!-- ==================== VIEW 5: PDF STUDIO ==================== -->
+    <section id="view-pdf" class="office-view" aria-label="PDF 뷰어 및 편집 스튜디오"></section>
 
   </main>
 
@@ -1212,11 +1379,12 @@
   <div id="officeMobileSuiteRoot"></div>
 
   <!-- Main Instant App Script -->
-  <script src="xlsx-style.js?v=20261230v22"></script>
-  <script src="docx-style.js?v=20261230v22"></script>
-  <script src="app.js?v=20261230v22"></script>
-  <script src="draft-planner.js?v=20261230v22"></script>
-  <script src="office-ai.js?v=20261230v22"></script>
+  <script src="xlsx-style.js?v=20270101v23"></script>
+  <script src="docx-style.js?v=20270101v23"></script>
+  <script src="app.js?v=20270101v23"></script>
+  <script src="draft-planner.js?v=20270101v23"></script>
+  <script src="pdf-studio.js?v=20270101v23"></script>
+  <script src="office-ai.js?v=20270101v23"></script>
 
   <!-- Non-blocking Background Engines: HyperFormula (400+ Excel Functions) + File Parsers -->
   <script defer src="https://cdn.jsdelivr.net/npm/hyperformula@2.6.2/dist/hyperformula.full.min.js" onload="onHyperFormulaLoaded()"></script>
@@ -1224,5 +1392,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 </body>
 </html>
