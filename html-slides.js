@@ -39,7 +39,23 @@
     shapeGalleryCat: '전체',
     drawMode: null, // null | 'polygon' | 'freehand'
     drawPoints: [],
+    iconGalleryCat: '전체',
+    dataEditTarget: null, // null | { kind: 'freeChart'|'freeTable'|'slideChart'|'dualLeft'|'dualRight', id? }
+    dataEditRows: [],
+    dataEditHlIdx: -1,
+    dataEditTableHeaders: [],
+    dataEditTableRows: [],
   };
+
+  function getActiveTheme() {
+    if (C() && typeof C().resolveDeckTheme === 'function') return C().resolveDeckTheme(state.deck);
+    return (C() && C().THEMES[state.deck?.theme]) || (C() && C().THEMES.navy) || { primary: '#1e3a5f', accent: '#2563eb', accentSoft: '#eff6ff', surface: '#ffffff', border: '#cbd5e1', text: '#0f172a' };
+  }
+
+  function getDesignSystem() {
+    if (R() && typeof R().getDesignSystem === 'function') return R().getDesignSystem(state.deck);
+    return Object.assign({ surface: 'clean', typo: 'modern', meshBg: false }, state.deck?.designSystem || {});
+  }
 
   function getTooltipConfig() {
     if (R() && typeof R().getTooltipConfig === 'function') return R().getTooltipConfig(state.deck);
@@ -575,6 +591,145 @@
       </div>`;
     shapeModal.addEventListener('click', (e) => { if (e.target === shapeModal) closeModals(); });
     document.body.appendChild(shapeModal);
+
+    // Palette Studio Modal (12 Designer Moods + 1-Color Harmonic Generator + Surface/Typo)
+    const palModal = document.createElement('div');
+    palModal.id = 'hsPaletteModal';
+    palModal.className = 'hs-modal-backdrop';
+    palModal.innerHTML = `
+      <div class="hs-modal-card" role="dialog" aria-modal="true" aria-label="팔레트 및 디자인 스튜디오">
+        <div class="hs-modal-head">
+          <h3>팔레트 스튜디오 · 색감 자동 통일</h3>
+          <button type="button" class="hs-modal-close" onclick="NewtHtmlSlides.closeModals()">×</button>
+        </div>
+        <div class="hs-modal-body" style="gap:14px;">
+          <div class="hs-pal-gen-card">
+            <div style="font-size:12.5px;font-weight:800;color:#0f172a;">기준 색 1개로 조화로운 팔레트 자동 생성</div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#334155;">
+                기준 색
+                <input type="color" id="hsPalBaseHex" value="#1e3a5f" class="hs-insp-color" style="width:48px;height:32px;" oninput="NewtHtmlSlides.previewCustomPalette()"/>
+              </label>
+              <select id="hsPalMode" class="hs-insp-select" style="width:110px;" onchange="NewtHtmlSlides.previewCustomPalette()">
+                <option value="light">라이트 모드</option>
+                <option value="dark">다크 모드</option>
+              </select>
+              <select id="hsPalHarmony" class="hs-insp-select" style="width:130px;" onchange="NewtHtmlSlides.previewCustomPalette()">
+                <option value="analogous">조화: 유사색(세련)</option>
+                <option value="mono">조화: 모노톤(차분)</option>
+                <option value="complement">조화: 보색(강조)</option>
+                <option value="triadic">조화: 트라이어드</option>
+              </select>
+              <div id="hsPalPreviewBar" class="hs-pal-swatch-bar"></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.applyCustomPalette(null,null,null,false)">이 팔레트 적용</button>
+              <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.applyCustomPalette(null,null,null,true)">팔레트 적용 + 전체 색감 통일</button>
+              <button type="button" class="hs-btn" onclick="NewtHtmlSlides.unifyDeckColors(); NewtHtmlSlides.closeModals();">현재 테마로 전체 통일</button>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:12px;font-weight:800;color:#334155;margin-bottom:8px;">디자이너 무드 프리셋 (12종)</div>
+            <div id="hsPalPresetGrid" class="hs-pal-grid"></div>
+          </div>
+
+          <div class="hs-pal-gen-card">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;align-items:end;">
+              <div>
+                <label class="hs-insp-lbl">카드 · 도형 디자인 질감</label>
+                <select id="hsPalSurface" class="hs-insp-select" onchange="NewtHtmlSlides.setDesignSystem({surface:this.value})">
+                  <option value="clean">클린 미니멀 (헤어라인)</option>
+                  <option value="elevated">소프트 섀도우 (입체)</option>
+                  <option value="glass">글래스 모피즘 (반투명)</option>
+                  <option value="executive">볼드 임원보고 (상단 바)</option>
+                </select>
+              </div>
+              <div>
+                <label class="hs-insp-lbl">타이포그래피 조합</label>
+                <select id="hsPalTypo" class="hs-insp-select" onchange="NewtHtmlSlides.setDesignSystem({typo:this.value})">
+                  <option value="modern">모던 산세리프 (Pretendard)</option>
+                  <option value="editorial">에디토리얼 (명조+고딕)</option>
+                  <option value="classic">IR 클래식 (정통 세리프)</option>
+                  <option value="bold">테크 볼드 (강한 임팩트)</option>
+                </select>
+              </div>
+              <button type="button" class="hs-btn" id="hsPalMeshBtn" onclick="NewtHtmlSlides.toggleMeshBg()">메쉬 배경</button>
+              <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.autoPolishSlide(); NewtHtmlSlides.closeModals();">✨ 자동 다듬기</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    palModal.addEventListener('click', (e) => { if (e.target === palModal) closeModals(); });
+    document.body.appendChild(palModal);
+
+    // Mini-Excel Data & Table Editor Modal (Charts + Freeform Tables + Excel TSV Paste)
+    const dataModal = document.createElement('div');
+    dataModal.id = 'hsDataEditorModal';
+    dataModal.className = 'hs-modal-backdrop';
+    dataModal.innerHTML = `
+      <div class="hs-modal-card narrow" role="dialog" aria-modal="true" aria-label="데이터 및 표 편집기" style="max-width:680px;">
+        <div class="hs-modal-head">
+          <h3 id="hsDataModalTitle">그래프 · 표 데이터 편집</h3>
+          <button type="button" class="hs-modal-close" onclick="NewtHtmlSlides.closeModals()">×</button>
+        </div>
+        <div class="hs-modal-body" style="gap:10px;">
+          <div id="hsDataChartControls" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <select id="hsDataChartType" class="hs-insp-select" style="width:110px;">
+              <option value="bar">세로 막대</option>
+              <option value="hbar">가로 막대</option>
+              <option value="line">꺾은선</option>
+              <option value="donut">도넛</option>
+            </select>
+            <input id="hsDataChartTitle" class="hs-insp-input" style="flex:1;min-width:160px;" placeholder="그래프 제목"/>
+            <input id="hsDataChartUnit" class="hs-insp-input" style="width:78px;" placeholder="단위"/>
+          </div>
+          <div id="hsDataTableControls" style="display:none;flex-wrap:wrap;gap:6px;align-items:center;">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides._deModTable('addRow')">+ 행</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides._deModTable('delRow')">- 행</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides._deModTable('addCol')">+ 열</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides._deModTable('delCol')">- 열</button>
+            <select id="hsDataHlCol" class="hs-insp-select" style="width:130px;margin-left:auto;"></select>
+          </div>
+          <div id="hsDataGridWrap" class="hs-de-grid-wrap"></div>
+          <div id="hsDataChartRowBtns" style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addDataEditorRow()">+ 행 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides._setDataHl(-1)">강조 해제 (전체 컬러)</button>
+            <span style="font-size:11px;color:#64748b;margin-left:auto;">★ 선택 시 핵심 막대 1개만 강조(컨설팅 모드)</span>
+          </div>
+          <div class="hs-pal-gen-card" style="padding:10px 12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <span style="font-size:11.5px;font-weight:800;color:#334155;">엑셀 복사·붙여넣기 (탭/쉼표 구분)</span>
+              <button type="button" class="hs-btn" style="height:26px;font-size:11px;" onclick="NewtHtmlSlides.parseDataEditorPaste()">붙여넣기 적용</button>
+            </div>
+            <textarea id="hsDataPasteBox" class="hs-insp-textarea" style="min-height:60px;font-family:Consolas,monospace;font-size:12px;" placeholder="예: 1분기&#9;120&#10;2분기&#9;185&#10;3분기&#9;210"></textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.closeModals()">취소</button>
+            <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.applyDataEditor()">적용하기</button>
+          </div>
+        </div>
+      </div>`;
+    dataModal.addEventListener('click', (e) => { if (e.target === dataModal) closeModals(); });
+    document.body.appendChild(dataModal);
+
+    // 48 Minimal Vector Icons Modal
+    const iconModal = document.createElement('div');
+    iconModal.id = 'hsIconModal';
+    iconModal.className = 'hs-modal-backdrop';
+    iconModal.innerHTML = `
+      <div class="hs-modal-card" role="dialog" aria-modal="true" aria-label="미니멀 벡터 아이콘 선택">
+        <div class="hs-modal-head">
+          <h3>미니멀 벡터 아이콘 (48종)</h3>
+          <button type="button" class="hs-modal-close" onclick="NewtHtmlSlides.closeModals()">×</button>
+        </div>
+        <div class="hs-modal-body">
+          <div class="hs-cat-bar" id="hsIconCats"></div>
+          <div class="hs-icon-grid" id="hsIconGrid"></div>
+        </div>
+      </div>`;
+    iconModal.addEventListener('click', (e) => { if (e.target === iconModal) closeModals(); });
+    document.body.appendChild(iconModal);
   }
 
   function closeModals() {
@@ -782,6 +937,16 @@
     if (tStyle) tStyle.value = tcfg.style || 'dark';
     const tPos = document.getElementById('hsRibbonTooltipPos');
     if (tPos) tPos.value = tcfg.position || 'auto';
+    const ds = getDesignSystem();
+    const sfSel = document.getElementById('hsRibbonSurface');
+    if (sfSel) sfSel.value = ds.surface || 'clean';
+    const tySel = document.getElementById('hsRibbonTypo');
+    if (tySel) tySel.value = ds.typo || 'modern';
+    const msBtn = document.getElementById('hsRibbonMeshToggle');
+    if (msBtn) {
+      msBtn.classList.toggle('active', Boolean(ds.meshBg));
+      msBtn.textContent = ds.meshBg ? '메쉬 배경 ON' : '메쉬 배경 OFF';
+    }
   }
 
   function renderStatusBar() {
@@ -794,7 +959,7 @@
     const def = sl ? C().getTypeDef(sl.type) : null;
     const freeCnt = (sl?.freeItems || []).length;
     if (ready) ready.textContent = `슬라이드 ${state.currentIdx + 1} / ${total}`;
-    if (ctx) ctx.textContent = `HTML 슬라이드 · ${C().THEMES[state.deck?.theme]?.name || '네이비'}`;
+    if (ctx) ctx.textContent = `HTML 슬라이드 · ${getActiveTheme().name || '네이비'}`;
     if (met) met.textContent = `${def ? def.name : '16:9'}${freeCnt ? ` · 자유 개체 ${freeCnt}개` : ''}`;
   }
 
@@ -825,6 +990,27 @@
     const scale = Math.max(0.15, state.currentScale || 1);
     const sx = e.clientX, sy = e.clientY;
     const ox = it.x || 0, oy = it.y || 0;
+    const iw = Math.round(it.w || 200), ih = Math.round(it.h || 80);
+    const slideEl = itemEl.closest('.ns-slide');
+    const sl = currentSlide();
+    const xTargets = [66, 640, 1214];
+    const yTargets = [54, 360, 666];
+    (sl?.freeItems || []).forEach((sib) => {
+      if (sib.id === it.id) return;
+      const sw = Math.round(sib.w || 200), sh = Math.round(sib.h || 80);
+      xTargets.push(sib.x, sib.x + sw / 2, sib.x + sw);
+      yTargets.push(sib.y, sib.y + sh / 2, sib.y + sh);
+    });
+    const clearGuides = () => slideEl?.querySelectorAll('.ns-smart-guide-v,.ns-smart-guide-h').forEach((g) => g.remove());
+    const drawGuide = (axis, pos) => {
+      if (!slideEl) return;
+      const g = document.createElement('div');
+      g.className = axis === 'v' ? 'ns-smart-guide-v' : 'ns-smart-guide-h';
+      if (axis === 'v') g.style.left = `${Math.round(pos)}px`;
+      else g.style.top = `${Math.round(pos)}px`;
+      slideEl.appendChild(g);
+    };
+    const SNAP_TOL = 8;
     let moved = false;
     state.isPointerDragging = true;
     hideFloatTooltip();
@@ -833,13 +1019,35 @@
       const dy = (me.clientY - sy) / scale;
       if (!moved && Math.hypot(dx, dy) > 2) { pushUndo(); moved = true; }
       if (!moved) return;
-      it.x = Math.round(Math.max(-100, Math.min(1240, ox + dx)));
-      it.y = Math.round(Math.max(-60, Math.min(690, oy + dy)));
+      let nx = Math.max(-100, Math.min(1240, ox + dx));
+      let ny = Math.max(-60, Math.min(690, oy + dy));
+      clearGuides();
+      if (!me.altKey) {
+        let bestX = null, bestDX = SNAP_TOL + 1;
+        for (const anchor of [0, iw / 2, iw]) {
+          for (const tx of xTargets) {
+            const diff = tx - (nx + anchor);
+            if (Math.abs(diff) < bestDX) { bestDX = Math.abs(diff); bestX = { nx: nx + diff, guide: tx }; }
+          }
+        }
+        if (bestX) { nx = bestX.nx; drawGuide('v', bestX.guide); }
+        let bestY = null, bestDY = SNAP_TOL + 1;
+        for (const anchor of [0, ih / 2, ih]) {
+          for (const ty of yTargets) {
+            const diff = ty - (ny + anchor);
+            if (Math.abs(diff) < bestDY) { bestDY = Math.abs(diff); bestY = { ny: ny + diff, guide: ty }; }
+          }
+        }
+        if (bestY) { ny = bestY.ny; drawGuide('h', bestY.guide); }
+      }
+      it.x = Math.round(nx);
+      it.y = Math.round(ny);
       itemEl.style.left = `${it.x}px`;
       itemEl.style.top = `${it.y}px`;
     };
     const up = () => {
       state.isPointerDragging = false;
+      clearGuides();
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       if (moved) { saveState(); renderRail(); fitStageAndThumbs(); renderInspector(); }
@@ -1091,6 +1299,36 @@
           chTitle.addEventListener('mousedown', (e) => { if (document.activeElement === chTitle) e.stopPropagation(); });
           chTitle.addEventListener('input', () => { it.chartTitle = chTitle.innerText; saveState(); });
         }
+        if (it.type === 'chart') {
+          itemEl.addEventListener('dblclick', (e) => {
+            if (e.target.closest?.('[data-free-chart-title]')) return;
+            e.stopPropagation();
+            state.selectedTarget = { kind: 'free', id: it.id };
+            openDataEditor('freeChart');
+          });
+        }
+        itemEl.querySelectorAll('[data-free-tbl-cell]').forEach((cell) => {
+          cell.addEventListener('mousedown', (e) => { if (document.activeElement === cell) e.stopPropagation(); });
+          cell.addEventListener('input', () => {
+            const parts = String(cell.dataset.freeTblCell || '').split(':');
+            const rKey = parts[1];
+            const ci = Number(parts[2]);
+            if (rKey === 'h' && Array.isArray(it.headers)) it.headers[ci] = cell.innerText;
+            else if (Array.isArray(it.rows) && it.rows[Number(rKey)]) it.rows[Number(rKey)][ci] = cell.innerText;
+            saveState();
+            clearTimeout(state._thTimer);
+            state._thTimer = setTimeout(() => { renderRail(); fitStageAndThumbs(); }, 260);
+          });
+        });
+      });
+
+      // Double-click template chart box -> Mini-Excel Data Editor
+      slideEl.querySelectorAll('.ns-chart-box').forEach((box, bi) => {
+        box.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          if (sl.type === 'dual_chart') openDataEditor(bi === 0 ? 'dualLeft' : 'dualRight');
+          else if (sl.type === 'chart') openDataEditor('slideChart');
+        });
       });
 
       // Checklist status toggle
@@ -1145,7 +1383,7 @@
     if (state.selectedTarget?.kind === 'free') {
       const it = getSelectedFree();
       if (!it) { state.selectedTarget = null; return renderInspector(); }
-      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', pin: '주석 핀 (ⓘ)', shape: '벡터 도형', chart: '자유 그래프', image: '이미지' };
+      const typeNames = { text: '텍스트 상자', rect: '사각형 도형', roundRect: '둥근 사각형', circle: '원 / 타원', arrow: '화살표', line: '직선', callout: '말풍선', pin: '주석 핀 (ⓘ)', shape: '벡터 도형', chart: '자유 그래프', table: '자유 표', icon: '벡터 아이콘', kpiBadge: 'KPI / 게이지', image: '이미지' };
       const curTip = normalizeTipObj(it.tooltip);
       const isShapeEditable = ['shape', 'rect', 'roundRect', 'circle', 'arrow', 'callout', 'line'].includes(it.type);
       const shapeLabel = (it.type === 'shape' && it.shapePreset && it.shapePreset !== 'custom')
@@ -1190,13 +1428,19 @@
       const fOpts = FONT_OPTS.map(([v, l]) => `<option value="${esc(v)}" ${(it.fontFamily || '') === v ? 'selected' : ''}>${l}</option>`).join('');
       let extra = '';
       if (it.type === 'chart') {
+        const hlOpts = ['<option value="-1">전체 컬러 (기본)</option>']
+          .concat((it.labels || []).map((l, i) => `<option value="${i}" ${it.highlightIdx === i ? 'selected' : ''}>강조: ${esc(l)}</option>`))
+          .join('');
         extra = `<div class="hs-insp-sec">
           <div class="hs-insp-title">그래프 유형 · 데이터</div>
+          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openDataEditor('freeChart')">📊 표로 데이터 편집 / 엑셀 복붙</button>
           <div class="hs-seg">
             ${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, lbl]) =>
               `<button type="button" class="${(it.chartType || 'bar') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateFreeProp('chartType','${k}')">${lbl}</button>`
             ).join('')}
           </div>
+          <label class="hs-insp-lbl">컨설팅 스포트라이트 강조</label>
+          <select class="hs-insp-select" onchange="NewtHtmlSlides.updateFreeProp('highlightIdx',Number(this.value))">${hlOpts}</select>
           <label class="hs-insp-lbl">그래프 제목</label>
           <input class="hs-insp-input" value="${esc(it.chartTitle || '')}" onchange="NewtHtmlSlides.updateFreeProp('chartTitle',this.value)"/>
           <label class="hs-insp-lbl">항목 (쉼표 구분)</label>
@@ -1205,6 +1449,45 @@
           <input class="hs-insp-input" value="${esc((it.values || []).join(', '))}" onchange="NewtHtmlSlides.updateFreeChartCsv('values',this.value)"/>
           <label class="hs-insp-lbl">단위</label>
           <input class="hs-insp-input" value="${esc(it.unit || '')}" onchange="NewtHtmlSlides.updateFreeProp('unit',this.value)"/>
+        </div>`;
+      } else if (it.type === 'table') {
+        const colOpts = (it.headers || []).map((h, i) => `<option value="${i}" ${it.highlightCol === i ? 'selected' : ''}>${i + 1}열: ${esc(String(h).slice(0, 10))}</option>`).join('');
+        extra = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">자유 표 편집</div>
+          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openDataEditor('freeTable')">📊 엑셀 표 붙여넣기 / 편집</button>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modFreeTable('addRow')">+ 행 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modFreeTable('delRow')">- 행 삭제</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modFreeTable('addCol')">+ 열 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modFreeTable('delCol')">- 열 삭제</button>
+          </div>
+          <label class="hs-insp-lbl">강조 열</label>
+          <select class="hs-insp-select" onchange="NewtHtmlSlides.updateFreeProp('highlightCol',Number(this.value))"><option value="-1" ${it.highlightCol === -1 ? 'selected' : ''}>강조 없음</option>${colOpts}</select>
+          <label class="hs-tip-check-row" style="font-size:11.5px;"><input type="checkbox" ${it.striped !== false ? 'checked' : ''} onchange="NewtHtmlSlides.updateFreeProp('striped',this.checked)"/> 줄무늬 배경</label>
+        </div>`;
+      } else if (it.type === 'icon') {
+        extra = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">아이콘 설정</div>
+          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openIconGallery()">✦ 아이콘 바꾸기 (48종)</button>
+        </div>`;
+      } else if (it.type === 'kpiBadge') {
+        extra = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">KPI · 게이지 위젯</div>
+          <div class="hs-seg">
+            <button type="button" class="${(it.widgetStyle || 'progress') === 'progress' ? 'active' : ''}" onclick="NewtHtmlSlides.updateFreeProp('widgetStyle','progress')">진행률 바</button>
+            <button type="button" class="${it.widgetStyle === 'trend' ? 'active' : ''}" onclick="NewtHtmlSlides.updateFreeProp('widgetStyle','trend')">증감 배지</button>
+          </div>
+          <label class="hs-insp-lbl">지표 이름</label>
+          <input class="hs-insp-input" value="${esc(it.label || '')}" onchange="NewtHtmlSlides.updateFreeProp('label',this.value)"/>
+          ${(it.widgetStyle || 'progress') === 'progress' ? `
+            <label class="hs-insp-lbl">달성률 (%): ${it.percent ?? 80}%</label>
+            <input type="range" min="0" max="100" value="${it.percent ?? 80}" style="width:100%;" onchange="NewtHtmlSlides.updateFreeProp('percent',Number(this.value))"/>
+          ` : `
+            <div class="hs-insp-grid2">
+              <div><label class="hs-insp-lbl">수치</label><input class="hs-insp-input" value="${esc(it.value || '')}" onchange="NewtHtmlSlides.updateFreeProp('value',this.value)"/></div>
+              <div><label class="hs-insp-lbl">증감 배지</label><input class="hs-insp-input" value="${esc(it.delta || '')}" onchange="NewtHtmlSlides.updateFreeProp('delta',this.value)"/></div>
+            </div>
+          `}
         </div>`;
       } else if (it.type === 'image') {
         extra = `<div class="hs-insp-sec">
@@ -1223,6 +1506,7 @@
           <button type="button" class="hs-btn" style="align-self:flex-start;height:26px;font-size:11px;" onclick="NewtHtmlSlides.clearSelection()">← 슬라이드 설정</button>
           <div style="font-size:14px;font-weight:800;color:#4f46e5;">${esc(shapeLabel)}</div>
         </div>
+        ${['chart', 'table', 'icon', 'kpiBadge'].includes(it.type) ? extra : ''}
         ${shapeControlSec}
         <div class="hs-insp-sec">
           <div class="hs-insp-title">위치 · 크기 · 회전</div>
@@ -1235,7 +1519,7 @@
             <div><label class="hs-insp-lbl">투명도 %</label><input type="number" min="10" max="100" class="hs-insp-input" value="${Math.round((it.opacity ?? 1) * 100)}" onchange="NewtHtmlSlides.updateFreeProp('opacity',Math.max(0.1,Math.min(1,Number(this.value)/100)))"/></div>
           </div>
         </div>
-        ${extra}
+        ${['chart', 'table', 'icon', 'kpiBadge'].includes(it.type) ? '' : extra}
         <div class="hs-insp-sec">
           <div class="hs-insp-title">글꼴 · 색상 · 테두리</div>
           <select class="hs-insp-select" onchange="NewtHtmlSlides.applyStyleProp('fontFamily',this.value)">${fOpts}</select>
@@ -1338,14 +1622,20 @@
     const def = C().getTypeDef(sl.type);
     let contextual = '';
     if (sl.type === 'chart') {
+      const hlOpts = ['<option value="-1">전체 컬러 (기본)</option>']
+        .concat((sl.labels || []).map((l, i) => `<option value="${i}" ${sl.highlightIdx === i ? 'selected' : ''}>강조: ${esc(l)}</option>`))
+        .join('');
       contextual = `
         <div class="hs-insp-sec">
           <div class="hs-insp-title">차트 유형 · 데이터</div>
+          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openDataEditor('slideChart')">📊 미니 엑셀 표로 편집</button>
           <div class="hs-seg">
             ${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, lbl]) =>
               `<button type="button" class="${(sl.chartType || 'bar') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateSlideField('chartType','${k}')">${lbl}</button>`
             ).join('')}
           </div>
+          <label class="hs-insp-lbl">스포트라이트 강조</label>
+          <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('highlightIdx',Number(this.value))">${hlOpts}</select>
           <label class="hs-insp-lbl">항목 (쉼표 구분)</label>
           <input class="hs-insp-input" value="${esc((sl.labels || []).join(', '))}" onchange="NewtHtmlSlides.updateChartCsv('labels',this.value)"/>
           <label class="hs-insp-lbl">값 (쉼표 구분)</label>
@@ -1381,10 +1671,12 @@
       const rc = sl.rightChart || { chartType: 'donut', labels: ['A', 'B', 'C'], values: [50, 30, 20] };
       contextual = `<div class="hs-insp-sec">
         <div class="hs-insp-title">좌측 그래프 설정</div>
+        <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openDataEditor('dualLeft')">📊 좌측 표로 편집</button>
         <div class="hs-seg">${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, l]) => `<button type="button" class="${(lc.chartType || 'bar') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateDualChart('leftChart','chartType','${k}')">${l}</button>`).join('')}</div>
         <input class="hs-insp-input" value="${esc((lc.labels || []).join(', '))}" placeholder="항목 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('leftChart','labels',this.value)"/>
         <input class="hs-insp-input" value="${esc((lc.values || []).join(', '))}" placeholder="값 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('leftChart','values',this.value)"/>
         <div class="hs-insp-title" style="margin-top:6px;">우측 그래프 설정</div>
+        <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openDataEditor('dualRight')">📊 우측 표로 편집</button>
         <div class="hs-seg">${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, l]) => `<button type="button" class="${(rc.chartType || 'donut') === k ? 'active' : ''}" onclick="NewtHtmlSlides.updateDualChart('rightChart','chartType','${k}')">${l}</button>`).join('')}</div>
         <input class="hs-insp-input" value="${esc((rc.labels || []).join(', '))}" placeholder="항목 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('rightChart','labels',this.value)"/>
         <input class="hs-insp-input" value="${esc((rc.values || []).join(', '))}" placeholder="값 CSV" onchange="NewtHtmlSlides.updateDualChartCsv('rightChart','values',this.value)"/>
@@ -1407,14 +1699,21 @@
         <div class="hs-insp-grid2">
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('text')">+ 텍스트 상자</button>
           <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.openShapeGallery('add')">+ 도형 (36종)</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.startDrawShapeMode('polygon')">+ 자유 다각형</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.startDrawShapeMode('freehand')">+ 자유 곡선</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addShapePreset('arrow_right')">+ 화살표</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.openIconGallery()">+ 아이콘 (48종)</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('table')">+ 표 삽입</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('kpiBadge')">+ KPI / 게이지</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('chart',{chartType:'bar'})">+ 막대 그래프</button>
-          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('image')">+ 이미지</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.startDrawShapeMode('polygon')">+ 자유 다각형</button>
           <button type="button" class="hs-btn" onclick="NewtHtmlSlides.addFreeItem('pin')">+ 주석 핀(ⓘ)</button>
         </div>
-        <span style="font-size:11px;color:#64748b;">슬라이드 안의 텍스트나 개체를 클릭하면 글자체·크기·색상·위치·호버 주석을 자유롭게 설정할 수 있습니다.</span>
+        <span style="font-size:11px;color:#64748b;">그래프를 <b>더블클릭</b>하면 엑셀처럼 표로 수정·복붙할 수 있습니다.</span>
+      </div>
+      <div class="hs-insp-sec">
+        <div class="hs-insp-title">프로 디자인 · 팔레트</div>
+        <div class="hs-insp-grid2">
+          <button type="button" class="hs-btn primary" onclick="NewtHtmlSlides.openPaletteStudio()">🎨 팔레트 스튜디오</button>
+          <button type="button" class="hs-btn" onclick="NewtHtmlSlides.autoPolishSlide()">✨ 자동 다듬기</button>
+        </div>
       </div>
       <div class="hs-insp-sec">
         <div class="hs-insp-title">호버 주석 (툴팁) · ${collectDeckTooltips().length}개</div>
@@ -1478,7 +1777,7 @@
     if (type === 'image') { triggerFreeImageUpload(false); return; }
     if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
     pushUndo();
-    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const theme = getActiveTheme();
     const offset = (sl.freeItems.length % 5) * 20;
     const base = {
       id: uid('fi'), type,
@@ -1523,8 +1822,53 @@
         chartTitle: opts.chartTitle || '자유 그래프 (우측에서 데이터 수정)',
         labels: Array.isArray(opts.labels) ? opts.labels : ['1Q', '2Q', '3Q', '4Q'],
         values: Array.isArray(opts.values) ? opts.values : [38, 62, 54, 88],
+        highlightIdx: Number.isFinite(opts.highlightIdx) ? opts.highlightIdx : -1,
         unit: opts.unit || '',
         bg: theme.surface || '#ffffff', borderColor: theme.border || '#cbd5e1', borderWidth: 1, borderRadius: 14,
+      };
+    } else if (type === 'table') {
+      item = {
+        ...base,
+        x: Number.isFinite(opts.x) ? opts.x : 300 + offset,
+        y: Number.isFinite(opts.y) ? opts.y : 200 + offset,
+        w: 560, h: 240,
+        headers: Array.isArray(opts.headers) ? opts.headers : ['구분', '기존(As-Is)', '개선(To-Be)'],
+        rows: Array.isArray(opts.rows) ? opts.rows : [['소요 시간', '3.5시간', '45분'], ['오류율', '4.2%', '0.3%'], ['만족도', '74점', '96점']],
+        highlightCol: Number.isFinite(opts.highlightCol) ? opts.highlightCol : 2,
+        striped: true,
+        headerBg: theme.primary || '#1e3a5f',
+        bg: theme.surface || '#ffffff',
+        color: theme.text || '#0f172a',
+        borderColor: theme.border || '#cbd5e1',
+        borderWidth: 1,
+        borderRadius: 12,
+        fontSize: 15,
+      };
+    } else if (type === 'icon') {
+      item = {
+        ...base,
+        w: 84, h: 84,
+        iconId: opts.iconId || 'rocket',
+        bg: opts.bg || theme.accentSoft || '#eff6ff',
+        color: opts.color || theme.accent || '#2563eb',
+        borderRadius: 22,
+        borderWidth: 0,
+      };
+    } else if (type === 'kpiBadge') {
+      item = {
+        ...base,
+        w: 270, h: 104,
+        widgetStyle: opts.widgetStyle || 'progress',
+        label: opts.label || '목표 달성률',
+        value: opts.value || '86%',
+        delta: opts.delta || '▲ +14.2%',
+        percent: Number.isFinite(opts.percent) ? opts.percent : 86,
+        bg: theme.surface || '#ffffff',
+        color: theme.text || '#0f172a',
+        accentColor: theme.accent || '#2563eb',
+        borderColor: theme.border || '#cbd5e1',
+        borderWidth: 1,
+        borderRadius: 14,
       };
     } else {
       return;
@@ -1752,7 +2096,7 @@
     if (!sl) return;
     if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
     const preset = C().getShapePreset(shapeId);
-    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const theme = getActiveTheme();
     const offset = (sl.freeItems.length % 5) * 18;
     const isOpen = preset.closed === false;
     pushUndo();
@@ -1796,7 +2140,7 @@
     const it = getSelectedFree();
     if (!it) { addShapePreset(shapeId); return; }
     const preset = C().getShapePreset(shapeId);
-    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const theme = getActiveTheme();
     const isOpen = preset.closed === false;
     pushUndo();
     it.type = 'shape';
@@ -1977,7 +2321,7 @@
   function toggleShapeClosed() {
     const it = ensureSelectedEditableShape();
     if (!it) return;
-    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const theme = getActiveTheme();
     pushUndo();
     it.closed = it.closed === false;
     if (it.closed === false) {
@@ -2078,7 +2422,7 @@
     const sl = currentSlide();
     if (!sl || absPts.length < 2) return;
     if (!Array.isArray(sl.freeItems)) sl.freeItems = [];
-    const theme = C().THEMES[state.deck?.theme] || C().THEMES.navy;
+    const theme = getActiveTheme();
     const minX = Math.min(...absPts.map((p) => p.x));
     const maxX = Math.max(...absPts.map((p) => p.x));
     const minY = Math.min(...absPts.map((p) => p.y));
@@ -2581,6 +2925,468 @@
     toast(`테마: ${C().THEMES[themeId].name}`);
   }
 
+  /* ==================== PRO PALETTE STUDIO, DESIGN SYSTEM, DATA EDITOR & ICONS (v30) ==================== */
+  function openPaletteStudio() {
+    if (!state.initialized) init();
+    hideFloatTooltip();
+    ensureModals();
+    const cur = getActiveTheme();
+    const ds = getDesignSystem();
+    const hexEl = document.getElementById('hsPalBaseHex');
+    const modeEl = document.getElementById('hsPalMode');
+    const harmEl = document.getElementById('hsPalHarmony');
+    if (hexEl) hexEl.value = cur.baseHex || cur.primary || '#1e3a5f';
+    if (modeEl) modeEl.value = cur.isDark ? 'dark' : 'light';
+    if (harmEl) harmEl.value = cur.harmony || 'analogous';
+    const sf = document.getElementById('hsPalSurface');
+    const ty = document.getElementById('hsPalTypo');
+    const mb = document.getElementById('hsPalMeshBtn');
+    if (sf) sf.value = ds.surface || 'clean';
+    if (ty) ty.value = ds.typo || 'modern';
+    if (mb) { mb.classList.toggle('primary', Boolean(ds.meshBg)); mb.textContent = ds.meshBg ? '메쉬 배경 ON' : '메쉬 배경 OFF'; }
+    previewCustomPalette();
+    const grid = document.getElementById('hsPalPresetGrid');
+    if (grid) {
+      grid.innerHTML = Object.values(C().THEMES).map((t) => `
+        <button type="button" class="hs-pal-card${state.deck?.theme === t.id ? ' active' : ''}" onclick="NewtHtmlSlides.setTheme('${t.id}'); NewtHtmlSlides.openPaletteStudio();">
+          <div class="hs-pal-mini-swatches">
+            <i style="background:${t.bg};border:1px solid ${t.border};"></i>
+            <i style="background:${t.primary};"></i>
+            <i style="background:${t.accent};"></i>
+            <i style="background:${t.chartPalette?.[2] || t.muted};"></i>
+          </div>
+          <span>${esc(t.name)}</span>
+        </button>`).join('');
+    }
+    document.getElementById('hsPaletteModal')?.classList.add('open');
+  }
+
+  function previewCustomPalette() {
+    const bar = document.getElementById('hsPalPreviewBar');
+    if (!bar || !C().generateHarmonicTheme) return;
+    const baseHex = document.getElementById('hsPalBaseHex')?.value || '#1e3a5f';
+    const mode = document.getElementById('hsPalMode')?.value || 'light';
+    const harmony = document.getElementById('hsPalHarmony')?.value || 'analogous';
+    const gen = C().generateHarmonicTheme(baseHex, mode, harmony);
+    const cols = [gen.bg, gen.primary, gen.accent, gen.chartPalette[2], gen.chartPalette[3], gen.text];
+    bar.innerHTML = cols.map((c) => `<i style="background:${c};" title="${c}"></i>`).join('');
+  }
+
+  function applyCustomPalette(baseHexArg, modeArg, harmonyArg, unifyAll = false) {
+    if (!state.initialized) init();
+    const baseHex = baseHexArg || document.getElementById('hsPalBaseHex')?.value || '#1e3a5f';
+    const mode = modeArg || document.getElementById('hsPalMode')?.value || 'light';
+    const harmony = harmonyArg || document.getElementById('hsPalHarmony')?.value || 'analogous';
+    pushUndo();
+    state.deck.customTheme = C().generateHarmonicTheme(baseHex, mode, harmony);
+    state.deck.theme = 'custom';
+    if (unifyAll) unifyDeckColors(true);
+    saveState();
+    renderAll();
+    if (document.getElementById('hsPaletteModal')?.classList.contains('open')) openPaletteStudio();
+    toast(unifyAll ? '맞춤 팔레트 생성 및 전체 슬라이드 색감 통일 완료!' : '맞춤 조화 팔레트가 적용되었습니다.');
+  }
+
+  function setDesignSystem(patch) {
+    if (!state.initialized) init();
+    pushUndo();
+    state.deck.designSystem = Object.assign({}, getDesignSystem(), patch || {});
+    saveState();
+    renderAll();
+    const mb = document.getElementById('hsPalMeshBtn');
+    if (mb) {
+      mb.classList.toggle('primary', Boolean(state.deck.designSystem.meshBg));
+      mb.textContent = state.deck.designSystem.meshBg ? '메쉬 배경 ON' : '메쉬 배경 OFF';
+    }
+  }
+
+  function toggleMeshBg() {
+    const next = !getDesignSystem().meshBg;
+    setDesignSystem({ meshBg: next });
+    toast(next ? '은은한 메쉬 그라데이션 배경이 켜졌습니다.' : '메쉬 배경이 꺼졌습니다.');
+  }
+
+  function unifySingleSlideColors(sl, theme) {
+    if (!sl) return 0;
+    let count = 0;
+    if (sl.elStyles && typeof sl.elStyles === 'object') {
+      Object.values(sl.elStyles).forEach((st) => {
+        if (st.color) { st.color = sl.variant === 'inverted' ? theme.invText : theme.text; count++; }
+        if (st.bg && st.bg !== 'transparent') { st.bg = theme.accentSoft; count++; }
+      });
+    }
+    if (Array.isArray(sl.freeItems)) {
+      sl.freeItems.forEach((it, idx) => {
+        const pal = theme.chartPalette || [theme.primary, theme.accent];
+        if (it.type === 'shape' || ['rect', 'roundRect', 'circle', 'arrow', 'callout'].includes(it.type)) {
+          if (it.closed === false) {
+            it.borderColor = theme.accent;
+          } else {
+            const bgCol = idx % 2 === 0 ? theme.primary : theme.accent;
+            it.bg = bgCol;
+            it.borderColor = theme.primary;
+            it.color = C().contrastTextForBg ? C().contrastTextForBg(bgCol) : '#ffffff';
+          }
+          count++;
+        } else if (it.type === 'line') {
+          it.borderColor = theme.accent;
+          it.color = theme.accent;
+          count++;
+        } else if (it.type === 'pin') {
+          it.bg = theme.accent;
+          it.color = C().contrastTextForBg ? C().contrastTextForBg(theme.accent) : '#ffffff';
+          count++;
+        } else if (it.type === 'icon') {
+          it.bg = theme.accentSoft;
+          it.color = theme.accent;
+          count++;
+        } else if (it.type === 'table') {
+          it.headerBg = theme.primary;
+          it.bg = theme.surface;
+          it.color = theme.text;
+          it.borderColor = theme.border;
+          count++;
+        } else if (it.type === 'chart') {
+          it.bg = theme.surface;
+          it.borderColor = theme.border;
+          it.color = theme.text;
+          count++;
+        } else if (it.type === 'kpiBadge') {
+          it.bg = theme.surface;
+          it.color = theme.text;
+          it.accentColor = theme.accent || pal[1];
+          it.borderColor = theme.border;
+          count++;
+        } else if (it.type === 'text') {
+          it.color = sl.variant === 'inverted' ? theme.invText : theme.text;
+          if (it.bg && it.bg !== 'transparent') it.bg = theme.accentSoft;
+          count++;
+        }
+      });
+    }
+    return count;
+  }
+
+  function unifyDeckColors(silent = false) {
+    if (!state.initialized) init();
+    const theme = getActiveTheme();
+    if (!silent) pushUndo();
+    let changed = 0;
+    (state.deck?.slides || []).forEach((sl) => {
+      if (sl.customBg) { delete sl.customBg; changed++; }
+      changed += unifySingleSlideColors(sl, theme);
+    });
+    if (!silent) {
+      saveState();
+      renderAll();
+      toast(`전체 슬라이드 색감을 '${theme.name}' 팔레트로 통일했습니다. (${changed}개 요소)`);
+    }
+  }
+
+  function autoPolishSlide() {
+    if (!state.initialized) init();
+    const sl = currentSlide();
+    if (!sl) return;
+    const theme = getActiveTheme();
+    pushUndo();
+    const fixed = unifySingleSlideColors(sl, theme);
+    const items = Array.isArray(sl.freeItems) ? sl.freeItems : [];
+    // Snap positions/sizes to clean 8px grid
+    items.forEach((it) => {
+      it.x = Math.round((Number(it.x) || 0) / 8) * 8;
+      it.y = Math.round((Number(it.y) || 0) / 8) * 8;
+      it.w = Math.max(24, Math.round((Number(it.w) || 80) / 8) * 8);
+      it.h = Math.max(24, Math.round((Number(it.h) || 40) / 8) * 8);
+    });
+    // Align nearly-aligned Y tops (<= 14px)
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        if (Math.abs(items[i].y - items[j].y) > 0 && Math.abs(items[i].y - items[j].y) <= 14) {
+          items[j].y = items[i].y;
+        }
+        if (Math.abs(items[i].x - items[j].x) > 0 && Math.abs(items[i].x - items[j].x) <= 14) {
+          items[j].x = items[i].x;
+        }
+      }
+    }
+    const ds = getDesignSystem();
+    if (ds.surface === 'clean') {
+      state.deck.designSystem = Object.assign({}, ds, { surface: 'elevated' });
+    }
+    saveState();
+    renderAll();
+    toast(`자동 다듬기 완료: 팔레트 ${fixed}건 통일 · 8px 그리드 정렬 · 입체 질감 적용`);
+  }
+
+  function tidyCurrentSlideItems(mode) {
+    const sl = currentSlide();
+    const items = Array.isArray(sl?.freeItems) ? sl.freeItems : [];
+    if (!items.length) { toast('정렬할 자유 개체가 없습니다.'); return; }
+    pushUndo();
+    if (mode === 'snapGrid') {
+      items.forEach((it) => {
+        it.x = Math.round((Number(it.x) || 0) / 8) * 8;
+        it.y = Math.round((Number(it.y) || 0) / 8) * 8;
+        it.w = Math.max(24, Math.round((Number(it.w) || 80) / 8) * 8);
+        it.h = Math.max(24, Math.round((Number(it.h) || 40) / 8) * 8);
+      });
+    } else if (mode === 'alignRow' && items.length >= 2) {
+      const sorted = items.slice().sort((a, b) => a.x - b.x);
+      const targetY = Math.round(sorted.reduce((acc, x) => acc + x.y, 0) / sorted.length);
+      const totalW = sorted.reduce((acc, x) => acc + (x.w || 120), 0);
+      const avail = 1140;
+      const gap = Math.max(16, Math.round((avail - totalW) / Math.max(1, sorted.length - 1)));
+      let cx = 70;
+      sorted.forEach((it) => { it.x = cx; it.y = targetY; cx += (it.w || 120) + gap; });
+    } else if (mode === 'alignCol' && items.length >= 2) {
+      const sorted = items.slice().sort((a, b) => a.y - b.y);
+      const targetX = Math.round(sorted.reduce((acc, x) => acc + x.x, 0) / sorted.length);
+      const totalH = sorted.reduce((acc, x) => acc + (x.h || 80), 0);
+      const avail = 560;
+      const gap = Math.max(14, Math.round((avail - totalH) / Math.max(1, sorted.length - 1)));
+      let cy = 80;
+      sorted.forEach((it) => { it.x = targetX; it.y = cy; cy += (it.h || 80) + gap; });
+    }
+    saveState();
+    renderAll();
+    toast(mode === 'alignRow' ? '가로 균등 정렬 완료' : (mode === 'alignCol' ? '세로 균등 정렬 완료' : '8px 그리드 스냅 완료'));
+  }
+
+  function modFreeTable(action) {
+    const it = getSelectedFree();
+    if (!it || it.type !== 'table') return;
+    pushUndo();
+    const cols = (it.headers || []).length || 3;
+    if (action === 'addRow') it.rows.push(new Array(cols).fill('내용'));
+    else if (action === 'delRow' && it.rows.length > 1) it.rows.pop();
+    else if (action === 'addCol') { it.headers.push(`항목 ${cols + 1}`); it.rows.forEach((r) => r.push('-')); }
+    else if (action === 'delCol' && cols > 2) { it.headers.pop(); it.rows.forEach((r) => r.pop()); if (it.highlightCol >= it.headers.length) it.highlightCol = -1; }
+    saveState();
+    renderAll();
+  }
+
+  /* ==================== MINI-EXCEL DATA & TABLE EDITOR ==================== */
+  function openDataEditor(targetKey) {
+    if (!state.initialized) init();
+    hideFloatTooltip();
+    ensureModals();
+    const sl = currentSlide();
+    if (!sl) return;
+    let key = targetKey;
+    if (!key) {
+      const sel = getSelectedFree();
+      if (sel?.type === 'chart') key = 'freeChart';
+      else if (sel?.type === 'table') key = 'freeTable';
+      else if (sl.type === 'chart') key = 'slideChart';
+      else if (sl.type === 'dual_chart') key = 'dualLeft';
+      else { toast('편집할 그래프나 표를 먼저 클릭하세요.'); return; }
+    }
+    const chCtrl = document.getElementById('hsDataChartControls');
+    const chBtns = document.getElementById('hsDataChartRowBtns');
+    const tbCtrl = document.getElementById('hsDataTableControls');
+    const titleEl = document.getElementById('hsDataModalTitle');
+    const pasteBox = document.getElementById('hsDataPasteBox');
+    if (pasteBox) pasteBox.value = '';
+
+    if (key === 'freeTable') {
+      const it = getSelectedFree();
+      if (!it || it.type !== 'table') { toast('편집할 표를 먼저 선택하세요.'); return; }
+      state.dataEditTarget = { kind: 'freeTable', id: it.id };
+      state.dataEditTableHeaders = (it.headers || ['구분', '값']).slice();
+      state.dataEditTableRows = (it.rows || []).map((r) => r.slice());
+      state.dataEditHlIdx = typeof it.highlightCol === 'number' ? it.highlightCol : -1;
+      if (titleEl) titleEl.textContent = '자유 표 편집 (엑셀 복붙 지원)';
+      if (chCtrl) chCtrl.style.display = 'none';
+      if (chBtns) chBtns.style.display = 'none';
+      if (tbCtrl) tbCtrl.style.display = 'flex';
+      renderDataEditorGrid();
+    } else {
+      let src = null;
+      if (key === 'freeChart') {
+        const it = getSelectedFree();
+        if (!it || it.type !== 'chart') { toast('편집할 자유 그래프를 먼저 선택하세요.'); return; }
+        src = it;
+        state.dataEditTarget = { kind: 'freeChart', id: it.id };
+      } else if (key === 'slideChart') {
+        src = sl;
+        state.dataEditTarget = { kind: 'slideChart' };
+      } else if (key === 'dualLeft') {
+        src = sl.leftChart || (sl.leftChart = { chartType: 'bar', chartTitle: '좌측 그래프', labels: ['1Q', '2Q', '3Q'], values: [30, 50, 70] });
+        state.dataEditTarget = { kind: 'dualLeft' };
+      } else if (key === 'dualRight') {
+        src = sl.rightChart || (sl.rightChart = { chartType: 'donut', chartTitle: '우측 그래프', labels: ['A', 'B', 'C'], values: [50, 30, 20] });
+        state.dataEditTarget = { kind: 'dualRight' };
+      }
+      const labels = Array.isArray(src.labels) ? src.labels : ['1Q', '2Q', '3Q', '4Q'];
+      const values = Array.isArray(src.values) ? src.values : [30, 50, 40, 80];
+      state.dataEditRows = labels.map((l, i) => ({ label: String(l), value: Number(values[i] ?? 0) }));
+      state.dataEditHlIdx = typeof src.highlightIdx === 'number' ? src.highlightIdx : -1;
+      if (titleEl) titleEl.textContent = '그래프 데이터 미니 엑셀 편집';
+      if (chCtrl) chCtrl.style.display = 'flex';
+      if (chBtns) chBtns.style.display = 'flex';
+      if (tbCtrl) tbCtrl.style.display = 'none';
+      const ct = document.getElementById('hsDataChartType');
+      const ttl = document.getElementById('hsDataChartTitle');
+      const un = document.getElementById('hsDataChartUnit');
+      if (ct) ct.value = src.chartType || 'bar';
+      if (ttl) ttl.value = src.chartTitle || '';
+      if (un) un.value = src.unit || '';
+      renderDataEditorGrid();
+    }
+    document.getElementById('hsDataEditorModal')?.classList.add('open');
+  }
+
+  function renderDataEditorGrid() {
+    const wrap = document.getElementById('hsDataGridWrap');
+    if (!wrap) return;
+    if (state.dataEditTarget?.kind === 'freeTable') {
+      const hlSel = document.getElementById('hsDataHlCol');
+      if (hlSel) {
+        hlSel.innerHTML = `<option value="-1" ${state.dataEditHlIdx === -1 ? 'selected' : ''}>강조 열 없음</option>`
+          + state.dataEditTableHeaders.map((h, i) => `<option value="${i}" ${state.dataEditHlIdx === i ? 'selected' : ''}>강조: ${i + 1}열</option>`).join('');
+        hlSel.onchange = (e) => { state.dataEditHlIdx = Number(e.target.value); };
+      }
+      wrap.innerHTML = `<table class="hs-de-table">
+        <thead><tr>${state.dataEditTableHeaders.map((h, ci) => `<th><input value="${esc(h)}" oninput="NewtHtmlSlides._deSetTblCell('h',${ci},this.value)"/></th>`).join('')}</tr></thead>
+        <tbody>${state.dataEditTableRows.map((row, ri) => `<tr>${state.dataEditTableHeaders.map((_, ci) => `<td><input value="${esc(row[ci] ?? '')}" oninput="NewtHtmlSlides._deSetTblCell(${ri},${ci},this.value)"/></td>`).join('')}</tr>`).join('')}</tbody>
+      </table>`;
+      return;
+    }
+    wrap.innerHTML = `<table class="hs-de-table">
+      <thead><tr><th style="width:42px;">강조</th><th>항목 (라벨)</th><th style="width:130px;">수치</th><th style="width:52px;">삭제</th></tr></thead>
+      <tbody>${state.dataEditRows.map((r, i) => `
+        <tr>
+          <td style="text-align:center;"><button type="button" class="hs-de-star${state.dataEditHlIdx === i ? ' on' : ''}" onclick="NewtHtmlSlides._setDataHl(${i})" title="이 막대만 스포트라이트 강조">★</button></td>
+          <td><input value="${esc(r.label)}" oninput="NewtHtmlSlides._deSetChartRow(${i},'label',this.value)"/></td>
+          <td><input type="number" step="any" value="${r.value}" oninput="NewtHtmlSlides._deSetChartRow(${i},'value',this.value)"/></td>
+          <td style="text-align:center;"><button type="button" class="hs-btn" style="height:24px;padding:0 6px;color:#b91c1c;" onclick="NewtHtmlSlides.delDataEditorRow(${i})">×</button></td>
+        </tr>`).join('')}</tbody>
+    </table>`;
+  }
+
+  function _deSetChartRow(idx, field, val) {
+    if (!state.dataEditRows[idx]) return;
+    state.dataEditRows[idx][field] = field === 'value' ? (parseFloat(val) || 0) : val;
+  }
+  function _setDataHl(idx) {
+    state.dataEditHlIdx = (state.dataEditHlIdx === idx) ? -1 : idx;
+    renderDataEditorGrid();
+  }
+  function _deSetTblCell(rKey, ci, val) {
+    if (rKey === 'h') state.dataEditTableHeaders[ci] = val;
+    else if (state.dataEditTableRows[rKey]) state.dataEditTableRows[rKey][ci] = val;
+  }
+  function _deModTable(act) {
+    const cols = state.dataEditTableHeaders.length || 2;
+    if (act === 'addRow') state.dataEditTableRows.push(new Array(cols).fill(''));
+    else if (act === 'delRow' && state.dataEditTableRows.length > 1) state.dataEditTableRows.pop();
+    else if (act === 'addCol') { state.dataEditTableHeaders.push(`열 ${cols + 1}`); state.dataEditTableRows.forEach((r) => r.push('')); }
+    else if (act === 'delCol' && cols > 2) { state.dataEditTableHeaders.pop(); state.dataEditTableRows.forEach((r) => r.pop()); if (state.dataEditHlIdx >= state.dataEditTableHeaders.length) state.dataEditHlIdx = -1; }
+    renderDataEditorGrid();
+  }
+  function addDataEditorRow() {
+    state.dataEditRows.push({ label: `항목 ${state.dataEditRows.length + 1}`, value: 50 });
+    renderDataEditorGrid();
+  }
+  function delDataEditorRow(idx) {
+    if (state.dataEditRows.length <= 1) { toast('최소 1행은 필요합니다.'); return; }
+    state.dataEditRows.splice(idx, 1);
+    if (state.dataEditHlIdx === idx) state.dataEditHlIdx = -1;
+    else if (state.dataEditHlIdx > idx) state.dataEditHlIdx--;
+    renderDataEditorGrid();
+  }
+  function parseDataEditorPaste() {
+    const raw = (document.getElementById('hsDataPasteBox')?.value || '').trim();
+    if (!raw) { toast('붙여넣을 데이터를 입력하세요.'); return; }
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const parsed = lines.map((line) => line.includes('\t') ? line.split('\t') : line.split(',')).map((cols) => cols.map((c) => c.trim()));
+    if (!parsed.length) return;
+    if (state.dataEditTarget?.kind === 'freeTable') {
+      const maxCols = Math.max(2, ...parsed.map((r) => r.length));
+      state.dataEditTableHeaders = Array.from({ length: maxCols }, (_, i) => parsed[0][i] || `열 ${i + 1}`);
+      state.dataEditTableRows = parsed.slice(1).map((r) => Array.from({ length: maxCols }, (_, i) => r[i] || ''));
+      if (!state.dataEditTableRows.length) state.dataEditTableRows.push(new Array(maxCols).fill(''));
+    } else {
+      state.dataEditRows = parsed.map((cols) => ({
+        label: cols[0] || '항목',
+        value: parseFloat(String(cols[1] || '0').replace(/[^0-9.\-]/g, '')) || 0,
+      })).filter((r) => r.label);
+    }
+    renderDataEditorGrid();
+    toast(`${parsed.length}행 붙여넣기 완료! [적용하기]를 눌러 반영하세요.`);
+  }
+  function applyDataEditor() {
+    const sl = currentSlide();
+    if (!sl || !state.dataEditTarget) return;
+    pushUndo();
+    if (state.dataEditTarget.kind === 'freeTable') {
+      const it = getFreeItemById(state.dataEditTarget.id);
+      if (it) {
+        it.headers = state.dataEditTableHeaders.slice();
+        it.rows = state.dataEditTableRows.map((r) => r.slice());
+        it.highlightCol = state.dataEditHlIdx;
+      }
+    } else {
+      let dst = null;
+      if (state.dataEditTarget.kind === 'freeChart') dst = getFreeItemById(state.dataEditTarget.id);
+      else if (state.dataEditTarget.kind === 'slideChart') dst = sl;
+      else if (state.dataEditTarget.kind === 'dualLeft') dst = sl.leftChart;
+      else if (state.dataEditTarget.kind === 'dualRight') dst = sl.rightChart;
+      if (dst) {
+        dst.chartType = document.getElementById('hsDataChartType')?.value || dst.chartType || 'bar';
+        dst.chartTitle = document.getElementById('hsDataChartTitle')?.value ?? dst.chartTitle;
+        dst.unit = document.getElementById('hsDataChartUnit')?.value ?? dst.unit;
+        dst.labels = state.dataEditRows.map((r) => r.label);
+        dst.values = state.dataEditRows.map((r) => Number(r.value) || 0);
+        dst.highlightIdx = state.dataEditHlIdx;
+      }
+    }
+    saveState();
+    closeModals();
+    renderAll();
+    toast('데이터가 슬라이드에 반영되었습니다.');
+  }
+
+  /* ==================== 48 VECTOR ICON GALLERY ==================== */
+  function openIconGallery() {
+    if (!state.initialized) init();
+    hideFloatTooltip();
+    ensureModals();
+    renderIconGallery();
+    document.getElementById('hsIconModal')?.classList.add('open');
+  }
+  function renderIconGallery() {
+    const catBar = document.getElementById('hsIconCats');
+    const grid = document.getElementById('hsIconGrid');
+    if (!catBar || !grid || !C().ICON_PRESETS) return;
+    const theme = getActiveTheme();
+    catBar.innerHTML = C().ICON_CATEGORIES.map((cat) =>
+      `<button type="button" class="hs-cat-pill${state.iconGalleryCat === cat ? ' active' : ''}" onclick="NewtHtmlSlides._setIconCat('${esc(cat)}')">${esc(cat)}</button>`
+    ).join('');
+    const list = state.iconGalleryCat === '전체'
+      ? C().ICON_PRESETS
+      : C().ICON_PRESETS.filter((ic) => ic.category === state.iconGalleryCat);
+    grid.innerHTML = list.map((ic) => `
+      <button type="button" class="hs-icon-card" onclick="NewtHtmlSlides._pickIcon('${esc(ic.id)}')" title="${esc(ic.name)}">
+        <div class="hs-icon-prev" style="background:${theme.accentSoft || '#eef2ff'};">${C().renderIconSvg(ic.id, theme.accent || '#2563eb')}</div>
+        <span>${esc(ic.name)}</span>
+      </button>`).join('');
+  }
+  function _setIconCat(cat) { state.iconGalleryCat = cat; renderIconGallery(); }
+  function _pickIcon(iconId) {
+    closeModals();
+    const sel = getSelectedFree();
+    if (sel && sel.type === 'icon') {
+      pushUndo();
+      sel.iconId = iconId;
+      saveState();
+      renderAll();
+      toast('아이콘이 변경되었습니다.');
+    } else {
+      addFreeItem('icon', { iconId });
+    }
+  }
+
   function toggleCurrentVariant() {
     const sl = currentSlide();
     if (!sl) return;
@@ -2876,6 +3682,11 @@
     toggleVertexCurve, deleteSelectedVertex, flipSelectedShape, setShapeDash, toggleShapeArrow,
     startDrawShapeMode, finishDrawShapeMode, cancelDrawShapeMode,
     _setShapeCat, _pickShape,
+    openPaletteStudio, previewCustomPalette, applyCustomPalette, setDesignSystem, toggleMeshBg,
+    unifyDeckColors, autoPolishSlide, tidyCurrentSlideItems, modFreeTable,
+    openDataEditor, addDataEditorRow, delDataEditorRow, parseDataEditorPaste, applyDataEditor,
+    _deSetChartRow, _setDataHl, _deSetTblCell, _deModTable,
+    openIconGallery, _setIconCat, _pickIcon,
     getTooltipConfig, updateTooltipConfig, toggleTooltipsEnabled, toggleTooltipBadge,
     setSelectedTooltip, clearSelectedTooltip, openTooltipEditor, openTooltipSettings,
     saveTooltipModal, openTooltipManager, jumpToTooltip, deleteTooltipAt, hideFloatTooltip,
@@ -2886,6 +3697,10 @@
     _getState: () => ({
       title: state.deck?.title || '',
       theme: state.deck?.theme || 'navy',
+      themeCount: Object.keys(C().THEMES || {}).length,
+      iconCount: (C().ICON_PRESETS || []).length,
+      designSystem: getDesignSystem(),
+      customTheme: state.deck?.customTheme || null,
       slideCount: state.deck?.slides?.length || 0,
       currentIdx: state.currentIdx,
       currentType: currentSlide()?.type || '',

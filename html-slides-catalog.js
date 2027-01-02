@@ -113,7 +113,258 @@
       invMuted: '#d6d3d1',
       chartPalette: ['#292524', '#b45309', '#d97706', '#0f766e', '#475569', '#a8a29e'],
     },
+    mckinsey: {
+      id: 'mckinsey',
+      name: '맥킨지 블루',
+      isDark: false,
+      bg: '#f5f7fb',
+      surface: '#ffffff',
+      primary: '#051c2c',
+      accent: '#2251ff',
+      accentSoft: '#eaf0ff',
+      text: '#0a1628',
+      muted: '#4b5563',
+      border: '#d6dde8',
+      invBg: '#051c2c',
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#f8fafc',
+      invMuted: '#c7d2e5',
+      chartPalette: ['#051c2c', '#2251ff', '#00a9f4', '#6b7280', '#10b981', '#94a3b8'],
+    },
+    apple: {
+      id: 'apple',
+      name: '키노트 다크',
+      isDark: true,
+      bg: '#09090b',
+      surface: '#141417',
+      primary: '#f4f4f5',
+      accent: '#3b82f6',
+      accentSoft: 'rgba(59,130,246,0.16)',
+      text: '#fafafa',
+      muted: '#a1a1aa',
+      border: '#27272a',
+      invBg: '#000000',
+      invSurface: 'rgba(255,255,255,0.07)',
+      invText: '#ffffff',
+      invMuted: '#a1a1aa',
+      chartPalette: ['#3b82f6', '#60a5fa', '#22d3ee', '#a78bfa', '#34d399', '#71717a'],
+    },
+    editorial: {
+      id: 'editorial',
+      name: '에디토리얼 버건디',
+      isDark: false,
+      bg: '#fbf8f6',
+      surface: '#ffffff',
+      primary: '#581c2b',
+      accent: '#b45309',
+      accentSoft: '#f9ecef',
+      text: '#1f1518',
+      muted: '#66555a',
+      border: '#e5d8dc',
+      invBg: '#3b0f1b',
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#fdf4f6',
+      invMuted: '#e4c7cf',
+      chartPalette: ['#581c2b', '#b45309', '#9f1239', '#64748b', '#0f766e', '#d6b4bc'],
+    },
+    slate: {
+      id: 'slate',
+      name: '모던 슬레이트',
+      isDark: false,
+      bg: '#f8fafc',
+      surface: '#ffffff',
+      primary: '#1e293b',
+      accent: '#475569',
+      accentSoft: '#eef2f6',
+      text: '#0f172a',
+      muted: '#64748b',
+      border: '#dce3ec',
+      invBg: '#0f172a',
+      invSurface: 'rgba(255,255,255,0.08)',
+      invText: '#f8fafc',
+      invMuted: '#cbd5e1',
+      chartPalette: ['#1e293b', '#3b82f6', '#64748b', '#94a3b8', '#0ea5e9', '#cbd5e1'],
+    },
+    forest: {
+      id: 'forest',
+      name: 'ESG 포레스트',
+      isDark: false,
+      bg: '#f3f7f4',
+      surface: '#ffffff',
+      primary: '#14532d',
+      accent: '#16a34a',
+      accentSoft: '#e7f5ec',
+      text: '#102418',
+      muted: '#4d6356',
+      border: '#cde0d4',
+      invBg: '#0f3d21',
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#f0fdf4',
+      invMuted: '#bbf7d0',
+      chartPalette: ['#14532d', '#16a34a', '#0d9488', '#ca8a04', '#475569', '#86efac'],
+    },
+    violet: {
+      id: 'violet',
+      name: '테크 바이올렛',
+      isDark: false,
+      bg: '#f7f6fc',
+      surface: '#ffffff',
+      primary: '#312e81',
+      accent: '#7c3aed',
+      accentSoft: '#efeafe',
+      text: '#17132e',
+      muted: '#5d5875',
+      border: '#ddd8f0',
+      invBg: '#1e1b4b',
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#f5f3ff',
+      invMuted: '#c4b5fd',
+      chartPalette: ['#312e81', '#7c3aed', '#2563eb', '#ec4899', '#06b6d4', '#94a3b8'],
+    },
   };
+
+  /* ==================== HARMONIC PALETTE GENERATOR (v30) ==================== */
+  function normalizeHex(hex) {
+    let h = String(hex || '').trim().replace(/^#/, '');
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return '#1e3a5f';
+    return `#${h.toLowerCase()}`;
+  }
+
+  function hexToHsl(hex) {
+    const clean = normalizeHex(hex).slice(1);
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+  }
+
+  function hslToHex(h, s, l) {
+    const hh = (((Number(h) || 0) % 360) + 360) % 360;
+    const ss = Math.max(0, Math.min(100, Number(s) || 0)) / 100;
+    const ll = Math.max(0, Math.min(100, Number(l) || 0)) / 100;
+    const c = (1 - Math.abs(2 * ll - 1)) * ss;
+    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+    const m = ll - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hh < 60) [r, g, b] = [c, x, 0];
+    else if (hh < 120) [r, g, b] = [x, c, 0];
+    else if (hh < 180) [r, g, b] = [0, c, x];
+    else if (hh < 240) [r, g, b] = [0, x, c];
+    else if (hh < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  }
+
+  function contrastTextForBg(hex) {
+    const clean = normalizeHex(hex).slice(1);
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    return lum > 0.48 ? '#0f172a' : '#ffffff';
+  }
+
+  function generateHarmonicTheme(baseHex = '#1e3a5f', mode = 'light', harmony = 'analogous') {
+    const norm = normalizeHex(baseHex);
+    const { h, s, l } = hexToHsl(norm);
+    const isDark = mode === 'dark';
+    const baseS = Math.max(22, Math.min(82, s));
+    const accentH = harmony === 'complement' ? (h + 180) % 360
+      : (harmony === 'triadic' ? (h + 135) % 360
+        : (harmony === 'mono' ? h : (h + 28) % 360));
+    const auxH = harmony === 'complement' ? (h + 32) % 360 : (h + 200) % 360;
+
+    if (isDark) {
+      const primary = hslToHex(h, Math.min(72, baseS + 10), 68);
+      const accent = hslToHex(accentH, Math.min(85, baseS + 18), 64);
+      const bg = hslToHex(h, Math.min(28, Math.round(baseS * 0.4)), 8);
+      const surface = hslToHex(h, Math.min(24, Math.round(baseS * 0.35)), 14);
+      const border = hslToHex(h, Math.min(20, Math.round(baseS * 0.3)), 23);
+      return {
+        id: 'custom',
+        name: `커스텀 다크 (${norm.toUpperCase()})`,
+        baseHex: norm,
+        mode: 'dark',
+        harmony,
+        isDark: true,
+        bg,
+        surface,
+        primary,
+        accent,
+        accentSoft: hslToHex(accentH, Math.min(50, baseS), 20),
+        text: '#f4f6fb',
+        muted: hslToHex(h, 14, 68),
+        border,
+        invBg: hslToHex(h, Math.min(30, Math.round(baseS * 0.45)), 6),
+        invSurface: 'rgba(255,255,255,0.08)',
+        invText: '#f8fafc',
+        invMuted: hslToHex(h, 14, 72),
+        chartPalette: [
+          accent,
+          primary,
+          hslToHex(auxH, 68, 60),
+          hslToHex((h + 60) % 360, 56, 62),
+          hslToHex(h, 24, 58),
+          '#94a3b8',
+        ],
+      };
+    }
+
+    const primary = hslToHex(h, Math.min(68, baseS), Math.max(18, Math.min(34, l > 45 ? 26 : l)));
+    const accent = hslToHex(accentH, Math.min(84, Math.max(48, baseS + 12)), 47);
+    const bg = hslToHex(h, Math.min(22, Math.round(baseS * 0.25)), 97);
+    const border = hslToHex(h, Math.min(18, Math.round(baseS * 0.22)), 86);
+    const invBg = hslToHex(h, Math.min(52, Math.round(baseS * 0.75)), 13);
+    return {
+      id: 'custom',
+      name: `커스텀 (${norm.toUpperCase()})`,
+      baseHex: norm,
+      mode: 'light',
+      harmony,
+      isDark: false,
+      bg,
+      surface: '#ffffff',
+      primary,
+      accent,
+      accentSoft: hslToHex(accentH, Math.min(72, Math.max(38, baseS)), 94),
+      text: hslToHex(h, 22, 12),
+      muted: hslToHex(h, 14, 39),
+      border,
+      invBg,
+      invSurface: 'rgba(255,255,255,0.09)',
+      invText: '#f8fafc',
+      invMuted: hslToHex(h, 16, 78),
+      chartPalette: [
+        primary,
+        accent,
+        hslToHex(accentH, 66, 62),
+        hslToHex(auxH, 58, 46),
+        hslToHex(h, 16, 48),
+        hslToHex(h, 12, 66),
+      ],
+    };
+  }
+
+  function resolveDeckTheme(deck) {
+    if (deck && deck.theme === 'custom' && deck.customTheme && deck.customTheme.primary) {
+      return deck.customTheme;
+    }
+    return THEMES[deck?.theme] || THEMES.navy;
+  }
 
   function uid(prefix = 'sl') {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -892,6 +1143,11 @@
     const W = 620;
     const H = 340;
     const maxVal = Math.max(1, ...values.map((v) => Math.abs(v)));
+    const hlIdx = (typeof slide.highlightIdx === 'number' && slide.highlightIdx >= 0 && slide.highlightIdx < values.length)
+      ? slide.highlightIdx
+      : -1;
+    const mutedBarCol = slide.variant === 'inverted' ? 'rgba(148,163,184,0.34)' : '#cbd5e1';
+    const barColor = (i) => (hlIdx >= 0 ? (i === hlIdx ? (theme.accent || palette[1] || '#2563eb') : mutedBarCol) : palette[i % palette.length]);
 
     if (type === 'donut') {
       const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
@@ -910,7 +1166,8 @@
         const ix1 = cx + ir * Math.cos(na), iy1 = cy + ir * Math.sin(na);
         const ix2 = cx + ir * Math.cos(a), iy2 = cy + ir * Math.sin(a);
         const large = frac > 0.5 ? 1 : 0;
-        const col = palette[i % palette.length];
+        const col = barColor(i);
+        const isHl = hlIdx === i;
         if (frac >= 0.999) {
           paths += `<circle cx="${cx}" cy="${cy}" r="${(r + ir) / 2}" fill="none" stroke="${col}" stroke-width="${r - ir}"/>`;
         } else if (frac > 0) {
@@ -919,8 +1176,8 @@
         const ly = 64 + i * 36;
         if (i < 7) {
           legend += `<rect x="348" y="${ly}" width="14" height="14" rx="4" fill="${col}"/>
-            <text x="372" y="${ly + 12}" font-size="15" font-weight="600" fill="${fg}">${esc(labels[i] || '')}</text>
-            <text x="595" y="${ly + 12}" font-size="15" font-weight="700" text-anchor="end" fill="${muted}">${v.toLocaleString()}${esc(unit)} (${Math.round(frac * 100)}%)</text>`;
+            <text x="372" y="${ly + 12}" font-size="15" font-weight="${isHl ? '800' : '600'}" fill="${isHl ? theme.accent : fg}">${esc(labels[i] || '')}</text>
+            <text x="595" y="${ly + 12}" font-size="15" font-weight="${isHl ? '800' : '700'}" text-anchor="end" fill="${isHl ? theme.accent : muted}">${v.toLocaleString()}${esc(unit)} (${Math.round(frac * 100)}%)</text>`;
         }
         a = na;
       });
@@ -941,11 +1198,12 @@
       values.forEach((v, i) => {
         const y = padT + i * rowH + (rowH - bh) / 2;
         const bw = (Math.max(0, v) / maxVal) * plotW;
-        const col = palette[i % palette.length];
-        body += `<text x="${padL - 12}" y="${(y + bh / 2 + 5).toFixed(1)}" font-size="14" font-weight="600" text-anchor="end" fill="${fg}">${esc(labels[i] || '')}</text>`;
+        const col = barColor(i);
+        const isHl = hlIdx === i;
+        body += `<text x="${padL - 12}" y="${(y + bh / 2 + 5).toFixed(1)}" font-size="14" font-weight="${isHl ? '800' : '600'}" text-anchor="end" fill="${isHl ? theme.accent : fg}">${esc(labels[i] || '')}</text>`;
         body += `<rect x="${padL}" y="${y.toFixed(1)}" width="${plotW}" height="${bh.toFixed(1)}" rx="6" fill="${gridCol}" opacity="0.35"/>`;
         body += `<rect x="${padL}" y="${y.toFixed(1)}" width="${Math.max(4, bw).toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${col}"/>`;
-        body += `<text x="${(padL + bw + 10).toFixed(1)}" y="${(y + bh / 2 + 5).toFixed(1)}" font-size="14" font-weight="800" fill="${fg}">${v.toLocaleString()}${esc(unit)}</text>`;
+        body += `<text x="${(padL + bw + 10).toFixed(1)}" y="${(y + bh / 2 + 5).toFixed(1)}" font-size="14" font-weight="800" fill="${isHl ? theme.accent : fg}">${v.toLocaleString()}${esc(unit)}</text>`;
       });
       return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">${body}</svg>`;
     }
@@ -993,10 +1251,11 @@
       const bh = (Math.max(0, v) / maxVal) * plotH;
       const x = padL + i * step + (step - bw) / 2;
       const y = padT + plotH - bh;
-      const col = palette[i % palette.length];
+      const col = barColor(i);
+      const isHl = hlIdx === i;
       bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(4, bh).toFixed(1)}" rx="7" fill="${col}"/>`;
-      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${Math.max(18, y - 10).toFixed(1)}" font-size="14" font-weight="800" text-anchor="middle" fill="${fg}">${v.toLocaleString()}${esc(unit)}</text>`;
-      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${padT + plotH + 26}" font-size="14" font-weight="600" text-anchor="middle" fill="${muted}">${esc(labels[i] || '')}</text>`;
+      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${Math.max(18, y - 10).toFixed(1)}" font-size="14" font-weight="800" text-anchor="middle" fill="${isHl ? theme.accent : fg}">${v.toLocaleString()}${esc(unit)}</text>`;
+      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${padT + plotH + 26}" font-size="14" font-weight="${isHl ? '800' : '600'}" text-anchor="middle" fill="${isHl ? theme.accent : muted}">${esc(labels[i] || '')}</text>`;
     });
     return `<svg viewBox="0 0 ${W} ${H}" class="ns-chart-svg">${grid}${bars}</svg>`;
   }
@@ -1181,8 +1440,88 @@
     return `<svg viewBox="0 0 ${W} ${H}" class="hs-shape-prev-svg" aria-hidden="true"><g transform="translate(${ox},${oy})"><path d="${d}" fill="${isOpen ? 'none' : col}" fill-opacity="${isOpen ? '0' : '0.16'}" stroke="${col}" stroke-width="${isOpen ? 2.5 : 1.8}" stroke-linejoin="round" stroke-linecap="round"/>${heads}</g></svg>`;
   }
 
+  /* ==================== 48 MINIMAL UNIFORM-STROKE VECTOR ICONS (v30) ==================== */
+  const ICON_CATEGORIES = [
+    '전체',
+    '비즈니스 · 전략',
+    '데이터 · 성장',
+    '기술 · AI',
+    '프로세스 · 체크',
+    '사람 · 소통',
+  ];
+
+  const ICON_PRESETS = [
+    // 비즈니스 · 전략 (10)
+    { id: 'target', name: '목표', category: '비즈니스 · 전략', paths: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>' },
+    { id: 'briefcase', name: '비즈니스', category: '비즈니스 · 전략', paths: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/>' },
+    { id: 'award', name: '수상/성과', category: '비즈니스 · 전략', paths: '<circle cx="12" cy="8" r="5"/><path d="M9 12.5 7 21l5-3 5 3-2-8.5"/>' },
+    { id: 'compass', name: '방향성', category: '비즈니스 · 전략', paths: '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>' },
+    { id: 'flag', name: '마일스톤', category: '비즈니스 · 전략', paths: '<path d="M5 21V4h11l-2 4 2 4H5"/>' },
+    { id: 'globe', name: '글로벌', category: '비즈니스 · 전략', paths: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>' },
+    { id: 'building', name: '기업/조직', category: '비즈니스 · 전략', paths: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M10 21v-3h4v3"/>' },
+    { id: 'scale', name: '균형/비교', category: '비즈니스 · 전략', paths: '<path d="M12 3v18M5 7h14M7 7l-3 7h6zM17 7l-3 7h6zM8 21h8"/>' },
+    { id: 'gem', name: '가치', category: '비즈니스 · 전략', paths: '<polygon points="6 3 18 3 22 9 12 21 2 9"/><path d="M2 9h20"/>' },
+    { id: 'lightbulb', name: '아이디어', category: '비즈니스 · 전략', paths: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/>' },
+
+    // 데이터 · 성장 (10)
+    { id: 'trending_up', name: '성장 추이', category: '데이터 · 성장', paths: '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>' },
+    { id: 'trending_down', name: '감소/절감', category: '데이터 · 성장', paths: '<polyline points="3 7 9 13 13 9 21 17"/><polyline points="15 17 21 17 21 11"/>' },
+    { id: 'bar_chart', name: '막대 차트', category: '데이터 · 성장', paths: '<path d="M4 20h16"/><rect x="6" y="11" width="3" height="7"/><rect x="11" y="6" width="3" height="12"/><rect x="16" y="13" width="3" height="5"/>' },
+    { id: 'pie_chart', name: '비중 분석', category: '데이터 · 성장', paths: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/>' },
+    { id: 'dollar', name: '매출/수익', category: '데이터 · 성장', paths: '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
+    { id: 'wallet', name: '예산/비용', category: '데이터 · 성장', paths: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 14h2"/>' },
+    { id: 'activity', name: '모니터링', category: '데이터 · 성장', paths: '<polyline points="2 12 6 12 9 4 14 20 17 12 22 12"/>' },
+    { id: 'percent', name: '비율/%', category: '데이터 · 성장', paths: '<line x1="19" y1="5" x2="5" y2="19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>' },
+    { id: 'gauge', name: '달성률', category: '데이터 · 성장', paths: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.5"/>' },
+    { id: 'trophy', name: '1위/달성', category: '데이터 · 성장', paths: '<path d="M6 4h12v5a6 6 0 0 1-12 0zM6 6H3v3a3 3 0 0 0 3 3M18 6h3v3a3 3 0 0 1-3 3M12 15v5M8 20h8"/>' },
+
+    // 기술 · AI (10)
+    { id: 'rocket', name: '도약/런칭', category: '기술 · AI', paths: '<path d="M12 3c4 2 6 6 6 11l-3 2v3l-3-2-3 2v-3l-3-2c0-5 2-9 6-11z"/><circle cx="12" cy="10" r="1.5"/>' },
+    { id: 'sparkles', name: 'AI/혁신', category: '기술 · AI', paths: '<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>' },
+    { id: 'cpu', name: '엔진/반도체', category: '기술 · AI', paths: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>' },
+    { id: 'database', name: '데이터베이스', category: '기술 · AI', paths: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' },
+    { id: 'cloud', name: '클라우드', category: '기술 · AI', paths: '<path d="M18 19H7a4 4 0 0 1-.8-7.9A6 6 0 0 1 17.8 9a4.5 4.5 0 0 1 .2 10z"/>' },
+    { id: 'shield_check', name: '보안/인증', category: '기술 · AI', paths: '<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><polyline points="9 12 11 14 15 10"/>' },
+    { id: 'lock', name: '잠금/기밀', category: '기술 · AI', paths: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>' },
+    { id: 'zap', name: '속도/자동화', category: '기술 · AI', paths: '<polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>' },
+    { id: 'code', name: '개발/코드', category: '기술 · AI', paths: '<polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="14" y1="5" x2="10" y2="19"/>' },
+    { id: 'layers', name: '아키텍처', category: '기술 · AI', paths: '<polygon points="12 3 21 8 12 13 3 8"/><polyline points="3 12.5 12 17.5 21 12.5"/><polyline points="3 16.5 12 21.5 21 16.5"/>' },
+
+    // 프로세스 · 체크 (10)
+    { id: 'check_circle', name: '완료/승인', category: '프로세스 · 체크', paths: '<circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9.5"/>' },
+    { id: 'alert_triangle', name: '리스크/주의', category: '프로세스 · 체크', paths: '<path d="M12 3L2 20h20z"/><line x1="12" y1="9" x2="12" y2="14"/><circle cx="12" cy="17" r=".8"/>' },
+    { id: 'clock', name: '시간/일정', category: '프로세스 · 체크', paths: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>' },
+    { id: 'calendar', name: '로드맵', category: '프로세스 · 체크', paths: '<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/><line x1="3" y1="10" x2="21" y2="10"/>' },
+    { id: 'settings', name: '운영/설정', category: '프로세스 · 체크', paths: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/>' },
+    { id: 'refresh', name: '순환/개선', category: '프로세스 · 체크', paths: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 9"/><polyline points="20 4 20 9 15 9"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15"/><polyline points="4 20 4 15 9 15"/>' },
+    { id: 'search', name: '진단/분석', category: '프로세스 · 체크', paths: '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16" y2="16"/>' },
+    { id: 'file_text', name: '보고서/문서', category: '프로세스 · 체크', paths: '<path d="M6 3h9l4 4v14H6z"/><polyline points="15 3 15 7 19 7"/><line x1="9" y1="12" x2="16" y2="12"/><line x1="9" y1="16" x2="16" y2="16"/>' },
+    { id: 'wrench', name: '유지보수', category: '프로세스 · 체크', paths: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.4-.6-.6-2.4z"/>' },
+    { id: 'list_checks', name: '체크리스트', category: '프로세스 · 체크', paths: '<polyline points="3 7 5 9 8 5"/><line x1="11" y1="7" x2="21" y2="7"/><polyline points="3 14 5 16 8 12"/><line x1="11" y1="14" x2="21" y2="14"/><line x1="11" y1="19" x2="21" y2="19"/>' },
+
+    // 사람 · 소통 (8)
+    { id: 'users', name: '팀/조직', category: '사람 · 소통', paths: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a4.5 4.5 0 0 1 5 4.5"/>' },
+    { id: 'user_check', name: '고객/승인자', category: '사람 · 소통', paths: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><polyline points="16 12 18 14 22 10"/>' },
+    { id: 'message', name: '의견/피드백', category: '사람 · 소통', paths: '<path d="M4 5h16v11H9l-5 4z"/>' },
+    { id: 'mail', name: '문의/연락', category: '사람 · 소통', paths: '<rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/>' },
+    { id: 'megaphone', name: '발표/마케팅', category: '사람 · 소통', paths: '<path d="M4 11v2a1 1 0 0 0 1 1h3l9 4V6L8 10H5a1 1 0 0 0-1 1z"/><path d="M8 14l1 6"/>' },
+    { id: 'thumbs_up', name: '추천/긍정', category: '사람 · 소통', paths: '<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 1.8V10h5a2 2 0 0 1 2 2.3l-1 6A2 2 0 0 1 18 20H7"/>' },
+    { id: 'star_icon', name: '핵심/만족', category: '사람 · 소통', paths: '<polygon points="12 2.5 15 9 22 9.5 16.5 14 18.2 21 12 17.3 5.8 21 7.5 14 2 9.5 9 9"/>' },
+    { id: 'heart', name: 'ESG/가치', category: '사람 · 소통', paths: '<path d="M12 20s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/>' },
+  ];
+
+  function renderIconSvg(iconId, color = 'currentColor') {
+    const ic = ICON_PRESETS.find((x) => x.id === iconId) || ICON_PRESETS[0];
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="${esc(color)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ns-vec-icon" aria-hidden="true">${ic.paths}</svg>`;
+  }
+
   root.NewtHtmlSlidesCatalog = {
     THEMES,
+    hexToHsl,
+    hslToHex,
+    contrastTextForBg,
+    generateHarmonicTheme,
+    resolveDeckTheme,
     CATEGORIES,
     SLIDE_TYPES,
     getTypeDef,
@@ -1196,5 +1535,8 @@
     buildArrowHeadSvg,
     convertLegacyToShapePoints,
     renderShapePreviewSvg,
+    ICON_CATEGORIES,
+    ICON_PRESETS,
+    renderIconSvg,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

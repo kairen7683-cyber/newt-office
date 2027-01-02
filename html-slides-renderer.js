@@ -5,6 +5,16 @@
 (function (root) {
   'use strict';
 
+  const DEFAULT_DESIGN_SYSTEM = {
+    surface: 'clean',   // 'clean' | 'elevated' | 'glass' | 'executive'
+    typo: 'modern',     // 'modern' | 'editorial' | 'classic' | 'bold'
+    meshBg: false,
+  };
+
+  function getDesignSystem(deck) {
+    return Object.assign({}, DEFAULT_DESIGN_SYSTEM, (deck && deck.designSystem) || {});
+  }
+
   const DEFAULT_TOOLTIP_CONFIG = {
     enabled: true,
     showBadge: true,
@@ -186,10 +196,45 @@
           labels: it.labels || ['1Q', '2Q', '3Q', '4Q'],
           values: it.values || [30, 55, 42, 78],
           unit: it.unit || '',
+          highlightIdx: typeof it.highlightIdx === 'number' ? it.highlightIdx : -1,
           variant: slide.variant,
         };
         const svg = C ? C.renderChartSvg(fakeSlide, theme) : '';
         body = `<div class="ns-free-chart-wrap"><div class="ns-free-chart-title"${editable ? ` contenteditable="true" spellcheck="false" data-free-chart-title="${esc(it.id)}"` : ''}>${esc(it.chartTitle || '그래프')}</div><div class="ns-free-chart-svg">${svg}</div></div>`;
+      } else if (it.type === 'table') {
+        const headers = Array.isArray(it.headers) ? it.headers : ['구분', '항목 A', '항목 B'];
+        const rows = Array.isArray(it.rows) ? it.rows : [];
+        const hlCol = typeof it.highlightCol === 'number' ? it.highlightCol : -1;
+        const hBg = it.headerBg || theme.primary || '#1e3a5f';
+        const hCol = C && C.contrastTextForBg ? C.contrastTextForBg(hBg) : '#ffffff';
+        body = `<div class="ns-free-table-wrap"><table class="ns-free-table${it.striped === false ? '' : ' striped'}">
+          <thead><tr>${headers.map((h, ci) => `<th style="background:${ci === hlCol ? (theme.accent || '#2563eb') : hBg};color:${ci === hlCol ? '#ffffff' : hCol};"${editable ? ` contenteditable="true" spellcheck="false" data-free-tbl-cell="${esc(it.id)}:h:${ci}"` : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map((row, ri) => `<tr>${headers.map((_, ci) => `<td class="${ci === hlCol ? 'hl' : ''}"${editable ? ` contenteditable="true" spellcheck="false" data-free-tbl-cell="${esc(it.id)}:${ri}:${ci}"` : ''}>${esc(row[ci] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>`;
+      } else if (it.type === 'icon') {
+        const svg = C && C.renderIconSvg ? C.renderIconSvg(it.iconId || 'rocket', it.color || theme.accent || '#2563eb') : '';
+        body = `<div class="ns-free-icon-wrap">${svg}</div>`;
+      } else if (it.type === 'kpiBadge') {
+        const ac = it.accentColor || theme.accent || '#2563eb';
+        const pct = Math.max(0, Math.min(100, Number(it.percent ?? 80)));
+        if (it.widgetStyle === 'trend') {
+          const isNeg = String(it.delta || '').includes('-') || String(it.delta || '').includes('▼');
+          body = `<div class="ns-free-kpi trend">
+            <div class="ns-fkpi-lbl">${esc(it.label || '핵심 지표')}</div>
+            <div class="ns-fkpi-row">
+              <strong class="ns-fkpi-val" style="color:${esc(theme.primary || it.color || '#0f172a')};">${esc(it.value || '86%')}</strong>
+              <span class="ns-fkpi-delta${isNeg ? ' neg' : ''}">${esc(it.delta || '▲ +14.2%')}</span>
+            </div>
+          </div>`;
+        } else {
+          body = `<div class="ns-free-kpi progress">
+            <div class="ns-fkpi-row" style="margin-bottom:8px;">
+              <span class="ns-fkpi-lbl">${esc(it.label || '목표 달성률')}</span>
+              <strong class="ns-fkpi-pct" style="color:${esc(ac)};">${pct}%</strong>
+            </div>
+            <div class="ns-kpi-prog-track"><div class="ns-kpi-prog-fill" style="width:${pct}%;background:${esc(ac)};"></div></div>
+          </div>`;
+        }
       } else if (it.type === 'image') {
         body = it.imageUrl
           ? `<img src="${esc(it.imageUrl)}" alt="이미지" style="width:100%;height:100%;object-fit:${esc(it.fit || 'contain')};display:block;pointer-events:none;"/>`
@@ -730,11 +775,12 @@
 
   function renderSlideHtml(slide, deckMeta, idx, total, editable = false, selectedFreeId = null, pointEditState = null) {
     const C = root.NewtHtmlSlidesCatalog;
-    const theme = (C && C.THEMES[deckMeta?.theme]) || (C && C.THEMES.navy) || {};
+    const theme = (C && C.resolveDeckTheme ? C.resolveDeckTheme(deckMeta) : ((C && C.THEMES[deckMeta?.theme]) || (C && C.THEMES.navy) || {}));
+    const ds = getDesignSystem(deckMeta);
     const isInv = slide.variant === 'inverted';
     const isFullHero = ['cover', 'section', 'closing', 'quote', 'blank', 'big_number'].includes(slide.type);
     const showFoot = !isFullHero && (deckMeta?.showNumbers !== false || deckMeta?.footer);
-    const cls = `ns-slide ns-type-${esc(slide.type || 'three_col')}${isInv ? ' ns-inverted' : ''}`;
+    const cls = `ns-slide ns-type-${esc(slide.type || 'three_col')}${isInv ? ' ns-inverted' : ''} ns-surf-${esc(ds.surface)} ns-typo-${esc(ds.typo)}${ds.meshBg ? ' ns-mesh-bg' : ''}`;
     const customBgCss = slide.customBg ? `background:${esc(slide.customBg)};` : '';
     _curRenderSlide = slide;
     let innerHtml = '';
@@ -961,6 +1007,40 @@
 .ns-free-pin{border-radius:50%;box-shadow:0 4px 14px rgba(37,99,235,.35),0 0 0 4px rgba(37,99,235,.16);cursor:help;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif;font-style:italic;}
 .ns-free-shape{overflow:visible;}
 .ns-free-shape-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1;}
+.ns-free-table-wrap{width:100%;height:100%;overflow:hidden;border-radius:inherit;}
+.ns-free-table{width:100%;height:100%;border-collapse:collapse;font-size:inherit;}
+.ns-free-table th,.ns-free-table td{padding:9px 12px;border-bottom:1px solid var(--ns-border);text-align:left;vertical-align:middle;}
+.ns-free-table tbody tr:last-child td{border-bottom:none;}
+.ns-free-table.striped tbody tr:nth-child(even) td:not(.hl){background:rgba(148,163,184,0.08);}
+.ns-free-table td.hl{background:var(--ns-accent-soft);font-weight:800;color:var(--ns-primary);}
+.ns-inverted .ns-free-table td.hl{background:var(--ns-inv-surface);color:var(--ns-inv-text);}
+.ns-free-icon-wrap{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:18%;pointer-events:none;}
+.ns-vec-icon{width:100%;height:100%;display:block;}
+.ns-free-kpi{width:100%;height:100%;padding:16px 20px;display:flex;flex-direction:column;justify-content:center;gap:4px;}
+.ns-fkpi-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+.ns-fkpi-lbl{font-size:13.5px;font-weight:700;color:var(--ns-muted);}
+.ns-inverted .ns-fkpi-lbl{color:var(--ns-inv-muted);}
+.ns-fkpi-val{font-size:34px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums;}
+.ns-inverted .ns-fkpi-val{color:var(--ns-inv-text)!important;}
+.ns-fkpi-pct{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;}
+.ns-fkpi-delta{padding:4px 10px;border-radius:999px;background:#dcfce7;color:#166534;font-size:12.5px;font-weight:800;white-space:nowrap;}
+.ns-fkpi-delta.neg{background:#fee2e2;color:#991b1b;}
+.ns-kpi-prog-track{width:100%;height:12px;border-radius:999px;background:var(--ns-border);overflow:hidden;}
+.ns-kpi-prog-fill{height:100%;border-radius:999px;}
+/* Design System: Surfaces (v30) */
+.ns-surf-elevated .ns-card,.ns-surf-elevated .ns-kpi-card,.ns-surf-elevated .ns-agenda-card,.ns-surf-elevated .ns-comp-card,.ns-surf-elevated .ns-chart-box,.ns-surf-elevated .ns-insight-card,.ns-surf-elevated .ns-process-step,.ns-surf-elevated .ns-faq-item,.ns-surf-elevated .ns-swot-card{border:none;border-radius:20px;box-shadow:0 12px 30px rgba(15,23,42,.08),0 2px 6px rgba(15,23,42,.04);}
+.ns-surf-glass .ns-card,.ns-surf-glass .ns-kpi-card,.ns-surf-glass .ns-agenda-card,.ns-surf-glass .ns-comp-card,.ns-surf-glass .ns-chart-box,.ns-surf-glass .ns-insight-card,.ns-surf-glass .ns-process-step,.ns-surf-glass .ns-faq-item,.ns-surf-glass .ns-swot-card{background:rgba(255,255,255,.64);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.78);box-shadow:0 10px 28px rgba(15,23,42,.07);border-radius:18px;}
+.ns-surf-glass.ns-inverted .ns-card,.ns-surf-glass.ns-inverted .ns-kpi-card,.ns-surf-glass.ns-inverted .ns-chart-box{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);}
+.ns-surf-executive .ns-card,.ns-surf-executive .ns-kpi-card,.ns-surf-executive .ns-agenda-card,.ns-surf-executive .ns-comp-card,.ns-surf-executive .ns-chart-box,.ns-surf-executive .ns-insight-card,.ns-surf-executive .ns-process-step,.ns-surf-executive .ns-faq-item{border-radius:6px;border-top:4px solid var(--ns-primary);box-shadow:none;}
+/* Design System: Typography Pairings (v30) */
+.ns-typo-editorial .ns-title,.ns-typo-editorial .ns-cover-title,.ns-typo-editorial .ns-section-title,.ns-typo-editorial .ns-quote-text{font-family:Georgia,'Batang','Noto Serif KR',serif;letter-spacing:-.015em;font-weight:700;}
+.ns-typo-classic .ns-title,.ns-typo-classic .ns-cover-title,.ns-typo-classic .ns-section-title{font-family:'Batang','Noto Serif KR',Georgia,serif;font-weight:800;}
+.ns-typo-bold .ns-title,.ns-typo-bold .ns-cover-title,.ns-typo-bold .ns-section-title{font-weight:900;letter-spacing:-.04em;}
+.ns-typo-bold .ns-title{font-size:42px;}
+.ns-typo-bold .ns-kicker{letter-spacing:.18em;}
+/* Design System: Ambient Mesh Background (v30) */
+.ns-mesh-bg::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;background:radial-gradient(circle at 88% 12%,var(--ns-accent) 0%,transparent 38%),radial-gradient(circle at 8% 88%,var(--ns-primary) 0%,transparent 42%);opacity:.11;}
+.ns-mesh-bg.ns-inverted::before{opacity:.22;}
 .ns-slide[data-tip-badge="1"] [data-has-tip="1"]:not(.ns-free-item){border-bottom:2px dotted var(--ns-accent);cursor:help;}
 .ns-slide[data-tip-badge="1"] .ns-free-item[data-has-tip="1"]:not(.ns-free-pin){cursor:help;}
 .ns-slide[data-tip-badge="1"] .ns-free-item[data-has-tip="1"]:not(.ns-free-pin)::before{content:"i";position:absolute;top:-8px;right:-8px;width:18px;height:18px;border-radius:50%;background:#2563eb;color:#fff;font-size:11px;font-weight:900;font-style:italic;font-family:Georgia,serif;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,23,42,.28);pointer-events:none;z-index:35;}
@@ -1184,6 +1264,8 @@ body.laser-on #laser{display:block;}
   }
 
   root.NewtHtmlSlidesRenderer = {
+    DEFAULT_DESIGN_SYSTEM,
+    getDesignSystem,
     DEFAULT_TOOLTIP_CONFIG,
     getTooltipConfig,
     SLIDE_CORE_CSS,

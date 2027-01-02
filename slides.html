@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>NewtSlides — HTML 프레젠테이션 스튜디오</title>
-  <link rel="stylesheet" href="html-slides.css?v=20270101v29" />
+  <link rel="stylesheet" href="html-slides.css?v=20270101v30" />
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Malgun Gothic', sans-serif; }
     .standalone-bar { height: 44px; background: #4f46e5; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; flex-shrink: 0; }
@@ -40,6 +40,9 @@
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openLayoutPicker('add');">＋ 새 슬라이드 (30종)</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('text');">T 텍스트 상자</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openShapeGallery('add');">🔷 도형 갤러리 (36종)</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openIconGallery();">✦ 아이콘 갤러리 (48종)</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('table');">▦ 자유 표 삽입</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('kpiBadge');">◧ KPI / 게이지 위젯</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.startDrawShapeMode('polygon');">✏️ 자유 다각형 그리기</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.startDrawShapeMode('freehand');">〰️ 자유 곡선 그리기</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.togglePointEditMode();">✦ 선택 도형 점 편집</button>
@@ -52,6 +55,8 @@
       <button type="button" class="hs-sa-menu-btn" onclick="toggleSaMenu('saMenuTools', event)">도구</button>
       <div class="hs-sa-dropdown">
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.addFreeItem('pin');">ⓘ 주석 핀 삽입</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openPaletteStudio();">🎨 팔레트 스튜디오</button>
+        <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.autoPolishSlide();">✨ 디자인 자동 다듬기</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openTooltipEditor();">💬 선택 요소 주석 편집</button>
         <button type="button" onclick="closeSaMenus(); NewtHtmlSlides.openTooltipManager();">📋 전체 주석 목록</button>
         <div class="hs-sa-sep"></div>
@@ -96,9 +101,9 @@
       r.readAsText(f);
     });
   </script>
-  <script src="html-slides-catalog.js?v=20270101v29"></script>
-  <script src="html-slides-renderer.js?v=20270101v29"></script>
-  <script src="html-slides.js?v=20270101v29b"></script>
+  <script src="html-slides-catalog.js?v=20270101v30"></script>
+  <script src="html-slides-renderer.js?v=20270101v30"></script>
+  <script src="html-slides.js?v=20270101v30"></script>
   <script>window.addEventListener('DOMContentLoaded', () => window.NewtHtmlSlides.init());</script>
 </body>
 </html>
