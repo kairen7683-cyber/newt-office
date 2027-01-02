@@ -2894,7 +2894,7 @@
     // Register Service Worker, force update check, and auto-reload once on new SW activation
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const key = 'newtoffice_sw_reloaded_v30';
+        const key = 'newtoffice_sw_reloaded_v31';
         try {
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');

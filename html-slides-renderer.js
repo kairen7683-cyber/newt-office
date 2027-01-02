@@ -59,16 +59,27 @@
 
   let _curRenderSlide = null;
 
-  function buildElStyleCss(st) {
+  function buildElStyleCss(st, isBox = false, elId = '') {
     if (!st || typeof st !== 'object') return '';
     const parts = [];
+    if (st.hidden === true) return 'display:none!important';
     if (st.fontFamily) parts.push(`font-family:${st.fontFamily}`);
     if (typeof st.fontSize === 'number' && st.fontSize > 0) parts.push(`font-size:${st.fontSize}px`);
     if (st.color) parts.push(`color:${st.color}`);
     if (st.bg) {
       parts.push(`background:${st.bg}`);
-      if (st.bg !== 'transparent') parts.push('border-radius:6px;padding:2px 6px');
+      if (!isBox && st.bg !== 'transparent') parts.push('border-radius:6px;padding:2px 6px');
+      if (isBox && String(elId).startsWith('__tlDot_')) parts.push(`box-shadow:0 0 0 2px ${st.bg}`);
     }
+    if (typeof st.borderWidth === 'number' && st.borderWidth > 0) {
+      parts.push(`border:${st.borderWidth}px solid ${st.borderColor || '#4f46e5'}`);
+    } else if (st.borderColor) {
+      parts.push(`border-color:${st.borderColor}`);
+    }
+    if (typeof st.borderRadius === 'number') parts.push(`border-radius:${st.borderRadius}px`);
+    if (typeof st.opacity === 'number') parts.push(`opacity:${st.opacity}`);
+    if (typeof st.heightPx === 'number' && st.heightPx > 0) parts.push(`height:${st.heightPx}px`);
+    if (typeof st.sizePx === 'number' && st.sizePx > 0) parts.push(`width:${st.sizePx}px;height:${st.sizePx}px`);
     if (st.bold === true) parts.push('font-weight:800');
     else if (st.bold === false) parts.push('font-weight:400');
     if (st.italic === true) parts.push('font-style:italic');
@@ -80,16 +91,31 @@
     if (st.align) parts.push(`text-align:${st.align}`);
     const dx = Number(st.dx) || 0;
     const dy = Number(st.dy) || 0;
-    if (dx || dy) parts.push(`transform:translate(${dx}px,${dy}px)`);
+    const sc = (typeof st.scale === 'number' && st.scale > 0 && st.scale !== 1) ? st.scale : 1;
+    if (dx || dy || sc !== 1) {
+      const tr = [];
+      if (dx || dy) tr.push(`translate(${dx}px,${dy}px)`);
+      if (sc !== 1) tr.push(`scale(${sc})`);
+      parts.push(`transform:${tr.join(' ')}`);
+    }
     return parts.join(';');
   }
 
   function bindAttr(path, editable) {
     const st = _curRenderSlide?.elStyles?.[path];
-    const stCss = st ? buildElStyleCss(st) : '';
+    const stCss = st ? buildElStyleCss(st, false, path) : '';
     const stylePart = stCss ? ` style="${esc(stCss)}"` : '';
     const tipPart = tooltipAttrs(st?.tooltip);
     return editable ? ` contenteditable="true" spellcheck="false" data-bind="${esc(path)}"${stylePart}${tipPart}` : `${stylePart}${tipPart}`;
+  }
+
+  function boxAttr(elId, editable, extraInlineCss = '') {
+    const st = _curRenderSlide?.elStyles?.[elId];
+    const stCss = st ? buildElStyleCss(st, true, elId) : '';
+    const merged = [extraInlineCss, stCss].filter(Boolean).join(';');
+    const stylePart = merged ? ` style="${esc(merged)}"` : '';
+    const tipPart = tooltipAttrs(st?.tooltip);
+    return editable ? ` data-box-el="${esc(elId)}"${stylePart}${tipPart}` : `${stylePart}${tipPart}`;
   }
 
   function freeArrowSvg(item) {
@@ -272,7 +298,7 @@
           <span class="ns-pill-badge"${bindAttr('badge', editable)}>${esc(slide.badge || 'PRESENTATION')}</span>
           <h1 class="ns-cover-title"${bindAttr('title', editable)}>${esc(slide.title || '프레젠테이션 제목')}</h1>
           <p class="ns-cover-subtitle"${bindAttr('subtitle', editable)}>${esc(slide.subtitle || '')}</p>
-          <div class="ns-cover-rule"></div>
+          <div class="ns-cover-rule"${boxAttr('__coverRule', editable)}></div>
           <div class="ns-cover-meta"${bindAttr('meta', editable)}>${esc(slide.meta || '')}</div>
         </div>
       `;
@@ -283,7 +309,7 @@
         <div class="ns-section-body">
           <div class="ns-section-num"${bindAttr('num', editable)}>${esc(slide.num || '01')}</div>
           <h1 class="ns-section-title"${bindAttr('title', editable)}>${esc(slide.title || '섹션 제목')}</h1>
-          <div class="ns-cover-rule"></div>
+          <div class="ns-cover-rule"${boxAttr('__coverRule', editable)}></div>
           <p class="ns-section-sub"${bindAttr('subtitle', editable)}>${esc(slide.subtitle || '')}</p>
         </div>
       `;
@@ -357,13 +383,13 @@
       const svg = C ? C.renderChartSvg(slide, theme) : '';
       return `${headerHtml(slide, editable)}
         <div class="ns-chart-split">
-          <div class="ns-chart-box">
+          <div class="ns-chart-box"${boxAttr('__chartBox', editable)}>
             <div class="ns-chart-title"${bindAttr('chartTitle', editable)}>${esc(slide.chartTitle || '차트')}</div>
             <div class="ns-chart-canvas">${svg}</div>
           </div>
           <div class="ns-chart-insights">
             ${insights.map((ins, i) => `
-              <div class="ns-insight-card">
+              <div class="ns-insight-card"${boxAttr(`__card_${i}`, editable)}>
                 <div class="ns-card-title"${bindAttr(`insights.${i}.title`, editable)}>${esc(ins.title || '')}</div>
                 <div class="ns-card-body"${bindAttr(`insights.${i}.body`, editable)}>${esc(ins.body || '')}</div>
               </div>
@@ -377,7 +403,7 @@
       const rows = Array.isArray(slide.rows) ? slide.rows : [];
       const hc = typeof slide.highlightCol === 'number' ? slide.highlightCol : -1;
       return `${headerHtml(slide, editable)}
-        <div class="ns-table-wrap">
+        <div class="ns-table-wrap"${boxAttr('__tableWrap', editable)}>
           <table class="ns-table">
             <thead>
               <tr>${headers.map((h, ci) => `<th class="${ci === hc ? 'ns-hl-col' : ''}"${bindAttr(`headers.${ci}`, editable)}>${esc(h)}</th>`).join('')}</tr>
@@ -463,12 +489,12 @@
       return `${headerHtml(slide, editable)}
         <div class="ns-process-row">
           ${steps.map((st, i) => `
-            <div class="ns-process-step">
+            <div class="ns-process-step"${boxAttr(`__card_${i}`, editable)}>
               <div class="ns-num-badge"${bindAttr(`steps.${i}.num`, editable)}>${esc(st.num || String(i + 1).padStart(2, '0'))}</div>
               <div class="ns-card-title"${bindAttr(`steps.${i}.title`, editable)}>${esc(st.title || '')}</div>
               <div class="ns-card-body"${bindAttr(`steps.${i}.desc`, editable)}>${esc(st.desc || '')}</div>
             </div>
-            ${i < steps.length - 1 ? '<div class="ns-process-arrow" aria-hidden="true">→</div>' : ''}
+            ${i < steps.length - 1 ? `<div class="ns-process-arrow"${boxAttr(`__procArrow_${i}`, editable)} aria-hidden="true">→</div>` : ''}
           `).join('')}
         </div>`;
     }
@@ -477,13 +503,13 @@
       const ms = Array.isArray(slide.milestones) ? slide.milestones : [];
       return `${headerHtml(slide, editable)}
         <div class="ns-timeline-wrap">
-          <div class="ns-timeline-line"></div>
           <div class="ns-timeline-grid" style="grid-template-columns:repeat(${Math.max(2, ms.length)},minmax(0,1fr));">
+            <div class="ns-timeline-line"${boxAttr('__tlLine', editable)}></div>
             ${ms.map((m, i) => `
               <div class="ns-timeline-item">
                 <div class="ns-tl-date"${bindAttr(`milestones.${i}.date`, editable)}>${esc(m.date || '')}</div>
-                <div class="ns-tl-dot"></div>
-                <div class="ns-card ns-tl-card">
+                <div class="ns-tl-dot"${boxAttr(`__tlDot_${i}`, editable)}></div>
+                <div class="ns-card ns-tl-card"${boxAttr(`__card_${i}`, editable)}>
                   <div class="ns-card-title"${bindAttr(`milestones.${i}.title`, editable)}>${esc(m.title || '')}</div>
                   <div class="ns-card-body"${bindAttr(`milestones.${i}.desc`, editable)}>${esc(m.desc || '')}</div>
                 </div>
@@ -497,7 +523,7 @@
       const tasks = Array.isArray(slide.tasks) ? slide.tasks : [];
       const stCls = (s) => (s === '완료' ? 'done' : (s === '진행중' ? 'prog' : 'todo'));
       return `${headerHtml(slide, editable)}
-        <div class="ns-table-wrap">
+        <div class="ns-table-wrap"${boxAttr('__tableWrap', editable)}>
           <table class="ns-table ns-check-table">
             <thead>
               <tr><th style="width:52%;">실행 과제</th><th style="width:20%;">담당</th><th style="width:14%;">기한</th><th style="width:14%;">상태</th></tr>
@@ -596,11 +622,11 @@
       const rSvg = C ? C.renderChartSvg({ ...rc, variant: slide.variant }, theme) : '';
       return `${headerHtml(slide, editable)}
         <div class="ns-dual-chart-grid">
-          <div class="ns-chart-box">
+          <div class="ns-chart-box"${boxAttr('__chartLeft', editable)}>
             <div class="ns-chart-title"${bindAttr('leftChart.chartTitle', editable)}>${esc(lc.chartTitle || '좌측 그래프')}</div>
             <div class="ns-chart-canvas">${lSvg}</div>
           </div>
-          <div class="ns-chart-box">
+          <div class="ns-chart-box"${boxAttr('__chartRight', editable)}>
             <div class="ns-chart-title"${bindAttr('rightChart.chartTitle', editable)}>${esc(rc.chartTitle || '우측 그래프')}</div>
             <div class="ns-chart-canvas">${rSvg}</div>
           </div>
@@ -616,7 +642,7 @@
             const pct = Math.max(20, Math.min(100, Number(st.pct) || (100 - i * 20)));
             const col = pal[i % pal.length];
             return `<div class="ns-funnel-row">
-              <div class="ns-funnel-bar" style="width:${pct}%;background:${esc(col)};">
+              <div class="ns-funnel-bar"${boxAttr(`__funnelBar_${i}`, editable, `width:${pct}%;background:${esc(col)};`)}>
                 <span class="ns-funnel-lbl"${bindAttr(`stages.${i}.label`, editable)}>${esc(st.label || '')}</span>
                 <strong class="ns-funnel-val"${bindAttr(`stages.${i}.value`, editable)}>${esc(st.value || '')}</strong>
               </div>
@@ -633,7 +659,7 @@
       const wd = slide.wideCard || {};
       return `${headerHtml(slide, editable)}
         <div class="ns-bento-grid">
-          <div class="ns-bento-hero">
+          <div class="ns-bento-hero"${boxAttr('__bentoHero', editable)}>
             <span class="ns-pill-badge sm"${bindAttr('heroCard.badge', editable)}>${esc(h.badge || 'FOCUS')}</span>
             <div class="ns-bento-stat"${bindAttr('heroCard.stat', editable)}>${esc(h.stat || '')}</div>
             <div class="ns-bento-htitle"${bindAttr('heroCard.title', editable)}>${esc(h.title || '')}</div>
@@ -907,11 +933,13 @@
 .ns-process-step{flex:1;background:var(--ns-surface);border:1px solid var(--ns-border);border-radius:16px;padding:28px 22px;display:flex;flex-direction:column;gap:14px;}
 .ns-process-arrow{display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:var(--ns-accent);flex-shrink:0;}
 .ns-timeline-wrap{position:relative;flex:1;display:flex;flex-direction:column;justify-content:center;padding:16px 0;}
-.ns-timeline-line{position:absolute;top:72px;left:6%;right:6%;height:4px;background:var(--ns-accent);opacity:.35;border-radius:2px;}
 .ns-timeline-grid{display:grid;gap:20px;position:relative;z-index:2;}
-.ns-timeline-item{display:flex;flex-direction:column;align-items:center;gap:16px;}
+.ns-timeline-line{position:absolute;top:52px;left:8%;right:8%;height:4px;background:var(--ns-accent);opacity:.45;border-radius:2px;z-index:1;cursor:pointer;}
+.ns-timeline-line::after{content:"";position:absolute;inset:-12px 0;}
+.ns-timeline-item{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:16px;}
 .ns-tl-date{font-size:20px;font-weight:900;color:var(--ns-accent);font-variant-numeric:tabular-nums;}
-.ns-tl-dot{width:18px;height:18px;border-radius:50%;background:var(--ns-accent);border:4px solid var(--ns-bg);box-shadow:0 0 0 2px var(--ns-accent);}
+.ns-tl-dot{position:relative;z-index:2;width:18px;height:18px;border-radius:50%;background:var(--ns-accent);border:4px solid var(--ns-bg);box-shadow:0 0 0 2px var(--ns-accent);cursor:pointer;}
+.ns-tl-dot::after{content:"";position:absolute;inset:-10px;border-radius:50%;}
 .ns-tl-card{width:100%;min-height:210px;}
 .ns-status-pill{border:none;border-radius:999px;padding:5px 14px;font-size:13.5px;font-weight:800;cursor:pointer;font-family:inherit;}
 .ns-status-pill.done{background:#dcfce7;color:#166534;}

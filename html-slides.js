@@ -45,7 +45,15 @@
     dataEditHlIdx: -1,
     dataEditTableHeaders: [],
     dataEditTableRows: [],
+    dragSlideIdx: -1,
   };
+
+  function currentElStyleKey() {
+    if (!state.selectedTarget) return null;
+    if (state.selectedTarget.kind === 'box') return state.selectedTarget.id;
+    if (state.selectedTarget.kind === 'bind') return state.selectedTarget.path;
+    return null;
+  }
 
   function getActiveTheme() {
     if (C() && typeof C().resolveDeckTheme === 'function') return C().resolveDeckTheme(state.deck);
@@ -845,6 +853,7 @@
       else if ((e.ctrlKey || e.metaKey) && k === 'v' && state.clipboardFree) { e.preventDefault(); pasteFreeItem(); }
       else if ((e.ctrlKey || e.metaKey) && k === 'd' && state.selectedTarget?.kind === 'free') { e.preventDefault(); duplicateSelectedFree(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedTarget?.kind === 'free') { e.preventDefault(); deleteSelectedFree(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedTarget?.kind === 'box') { e.preventDefault(); hideSelectedBox(); }
       else if (state.selectedTarget && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         e.preventDefault();
         const step = e.shiftKey ? 16 : 4;
@@ -963,14 +972,36 @@
     if (met) met.textContent = `${def ? def.name : '16:9'}${freeCnt ? ` · 자유 개체 ${freeCnt}개` : ''}`;
   }
 
+  function reorderSlide(fromIdx, toIdx) {
+    const slides = state.deck?.slides;
+    if (!Array.isArray(slides)) return;
+    if (fromIdx < 0 || fromIdx >= slides.length || toIdx < 0 || toIdx >= slides.length || fromIdx === toIdx) return;
+    pushUndo();
+    const curId = slides[state.currentIdx]?.id;
+    const [moved] = slides.splice(fromIdx, 1);
+    slides.splice(toIdx, 0, moved);
+    const newCur = slides.findIndex((s) => s.id === curId);
+    state.currentIdx = newCur >= 0 ? newCur : Math.max(0, Math.min(slides.length - 1, toIdx));
+    state.selectedTarget = null;
+    state.pointEditMode = false;
+    state.activeVertexIdx = -1;
+    saveState();
+    renderAll();
+    toast(`슬라이드 ${fromIdx + 1}번 → ${toIdx + 1}번으로 이동했습니다.`);
+  }
+
   function renderRail() {
     const list = document.getElementById('hsRailList');
     if (!list || !state.deck) return;
     list.innerHTML = '';
     const total = state.deck.slides.length;
+    const clearDropMarks = () => list.querySelectorAll('.drop-before,.drop-after,.dragging').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'dragging'));
     state.deck.slides.forEach((s, i) => {
       const row = document.createElement('div');
       row.className = `hs-thumb-row${i === state.currentIdx ? ' active' : ''}`;
+      row.draggable = true;
+      row.dataset.slideIdx = String(i);
+      row.title = '클릭: 슬라이드 선택 · 드래그: 순서 변경';
       row.innerHTML = `<span class="hs-thumb-num">${i + 1}</span><div class="hs-thumb-card">${R().renderSlideHtml(s, state.deck, i, total, false, null)}</div>`;
       row.onclick = () => {
         state.currentIdx = i;
@@ -981,6 +1012,43 @@
         state.drawPoints = [];
         renderAll();
       };
+      row.addEventListener('dragstart', (e) => {
+        state.dragSlideIdx = i;
+        row.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(i));
+        }
+      });
+      row.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        const r = row.getBoundingClientRect();
+        const isHoriz = window.innerWidth <= 900;
+        const isBefore = isHoriz ? (e.clientX < r.left + r.width / 2) : (e.clientY < r.top + r.height / 2);
+        list.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+        row.classList.add(isBefore ? 'drop-before' : 'drop-after');
+      });
+      row.addEventListener('dragleave', () => {
+        row.classList.remove('drop-before', 'drop-after');
+      });
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const fromIdx = state.dragSlideIdx >= 0 ? state.dragSlideIdx : Number(e.dataTransfer?.getData('text/plain'));
+        const isBefore = row.classList.contains('drop-before');
+        clearDropMarks();
+        state.dragSlideIdx = -1;
+        if (!Number.isFinite(fromIdx) || fromIdx < 0) return;
+        let toIdx = isBefore ? i : i + 1;
+        if (fromIdx < toIdx) toIdx--;
+        toIdx = Math.max(0, Math.min(state.deck.slides.length - 1, toIdx));
+        reorderSlide(fromIdx, toIdx);
+      });
+      row.addEventListener('dragend', () => {
+        clearDropMarks();
+        state.dragSlideIdx = -1;
+      });
       list.appendChild(row);
     });
   }
@@ -1111,17 +1179,45 @@
     window.addEventListener('mouseup', up);
   }
 
-  function attachBindDragPill(slideEl, node, path) {
-    const old = slideEl.querySelector('.ns-bind-drag-pill');
-    if (old) old.remove();
+  function attachBindDragPill(slideEl, node, path, isBox = false) {
+    slideEl.querySelectorAll('.ns-bind-drag-pill, .ns-box-action-pill').forEach((el) => el.remove());
     const pill = document.createElement('div');
     pill.className = 'ns-bind-drag-pill';
     pill.textContent = '⋮⋮ 이동';
     const scale = Math.max(0.15, state.currentScale || 1);
     const sRect = slideEl.getBoundingClientRect();
     const nRect = node.getBoundingClientRect();
-    pill.style.left = `${Math.max(4, Math.round((nRect.left - sRect.left) / scale))}px`;
-    pill.style.top = `${Math.max(4, Math.round((nRect.top - sRect.top) / scale - 26))}px`;
+    const baseLeft = Math.max(4, Math.round((nRect.left - sRect.left) / scale));
+    const baseTop = Math.max(4, Math.round((nRect.top - sRect.top) / scale - 26));
+    pill.style.left = `${baseLeft}px`;
+    pill.style.top = `${baseTop}px`;
+    const syncActionPos = (actionBtn) => {
+      if (!actionBtn) return;
+      actionBtn.style.left = `${parseInt(pill.style.left, 10) + 64}px`;
+      actionBtn.style.top = pill.style.top;
+    };
+    let actionBtn = null;
+    if (isBox) {
+      if (path === '__chartBox' || path === '__chartLeft' || path === '__chartRight') {
+        actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = 'ns-box-action-pill';
+        actionBtn.textContent = '📊 데이터 편집';
+        actionBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        actionBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openDataEditor(path === '__chartLeft' ? 'dualLeft' : (path === '__chartRight' ? 'dualRight' : 'slideChart'));
+        });
+      } else if (path === '__tableWrap' && currentSlide()?.type === 'table') {
+        actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = 'ns-box-action-pill';
+        actionBtn.textContent = '+ 행 추가';
+        actionBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        actionBtn.addEventListener('click', (e) => { e.stopPropagation(); modTable('addRow'); });
+      }
+      if (actionBtn) { syncActionPos(actionBtn); slideEl.appendChild(actionBtn); }
+    }
     pill.addEventListener('mousedown', (e) => {
       e.stopPropagation(); e.preventDefault();
       const st = ensureBindStyleObj(path);
@@ -1131,13 +1227,15 @@
       pushUndo();
       const sx = e.clientX, sy = e.clientY;
       const odx = Number(st.dx) || 0, ody = Number(st.dy) || 0;
+      const sc = (typeof st.scale === 'number' && st.scale > 0 && st.scale !== 1) ? st.scale : 1;
       const move = (me) => {
         st.dx = Math.round(odx + (me.clientX - sx) / scale);
         st.dy = Math.round(ody + (me.clientY - sy) / scale);
-        node.style.transform = `translate(${st.dx}px,${st.dy}px)`;
+        node.style.transform = sc !== 1 ? `translate(${st.dx}px,${st.dy}px) scale(${sc})` : `translate(${st.dx}px,${st.dy}px)`;
         const nr = node.getBoundingClientRect();
         pill.style.left = `${Math.max(4, Math.round((nr.left - sRect.left) / scale))}px`;
         pill.style.top = `${Math.max(4, Math.round((nr.top - sRect.top) / scale - 26))}px`;
+        syncActionPos(actionBtn);
       };
       const up = () => {
         state.isPointerDragging = false;
@@ -1184,11 +1282,11 @@
           e.stopPropagation();
           if (state.selectedTarget?.kind !== 'bind' || state.selectedTarget.path !== path) {
             state.selectedTarget = { kind: 'bind', path };
-            slideEl.querySelectorAll('.ns-bind-selected').forEach((x) => x.classList.remove('ns-bind-selected'));
+            slideEl.querySelectorAll('.ns-bind-selected,.ns-box-selected').forEach((x) => x.classList.remove('ns-bind-selected', 'ns-box-selected'));
             slideEl.querySelectorAll('.ns-free-item.selected').forEach((x) => x.classList.remove('selected'));
             slideEl.querySelectorAll('.ns-rh, .ns-rot-handle').forEach((x) => x.remove());
             node.classList.add('ns-bind-selected');
-            attachBindDragPill(slideEl, node, path);
+            attachBindDragPill(slideEl, node, path, false);
             renderInspector();
             syncRibbonValues();
           }
@@ -1198,6 +1296,31 @@
           saveState();
           clearTimeout(state._thTimer);
           state._thTimer = setTimeout(() => { renderRail(); fitStageAndThumbs(); }, 260);
+        });
+      });
+
+      // Template [data-box-el] selection (charts, tables, lines, dots, cards, arrows, funnel bars)
+      slideEl.querySelectorAll('[data-box-el]').forEach((boxNode) => {
+        const elId = boxNode.dataset.boxEl;
+        if (state.selectedTarget?.kind === 'box' && state.selectedTarget.id === elId) {
+          boxNode.classList.add('ns-box-selected');
+          requestAnimationFrame(() => attachBindDragPill(slideEl, boxNode, elId, true));
+        }
+        boxNode.addEventListener('mousedown', (e) => {
+          if (e.target.closest?.('[data-bind], [data-toggle-task]')) return;
+          e.stopPropagation();
+          if (state.selectedTarget?.kind !== 'box' || state.selectedTarget.id !== elId) {
+            state.selectedTarget = { kind: 'box', id: elId };
+            state.pointEditMode = false;
+            state.activeVertexIdx = -1;
+            slideEl.querySelectorAll('.ns-bind-selected,.ns-box-selected').forEach((x) => x.classList.remove('ns-bind-selected', 'ns-box-selected'));
+            slideEl.querySelectorAll('.ns-free-item.selected').forEach((x) => x.classList.remove('selected'));
+            slideEl.querySelectorAll('.ns-rh, .ns-rot-handle').forEach((x) => x.remove());
+            boxNode.classList.add('ns-box-selected');
+            attachBindDragPill(slideEl, boxNode, elId, true);
+            renderInspector();
+            syncRibbonValues();
+          }
         });
       });
 
@@ -1618,6 +1741,111 @@
       return;
     }
 
+    // CASE 2b: Template [data-box-el] element selected (charts, tables, lines, dots, cards, arrows)
+    if (state.selectedTarget?.kind === 'box') {
+      const id = state.selectedTarget.id;
+      const st = sl.elStyles?.[id] || {};
+      const curTip = normalizeTipObj(st.tooltip);
+      const isChartBox = id === '__chartBox' || id === '__chartLeft' || id === '__chartRight';
+      const isTableBox = id === '__tableWrap';
+      const isLineBox = id === '__tlLine' || id === '__coverRule';
+      const isDotBox = id.startsWith('__tlDot_');
+      const isArrowBox = id.startsWith('__procArrow_');
+      const label = isChartBox ? '템플릿 차트'
+        : (isTableBox ? '템플릿 표'
+          : (id === '__tlLine' ? '타임라인 가로선'
+            : (id === '__coverRule' ? '강조 선'
+              : (isDotBox ? `타임라인 점 (${Number(id.split('_')[3] || 0) + 1}번)`
+                : (isArrowBox ? '프로세스 화살표'
+                  : (id.startsWith('__funnelBar_') ? '퍼널 막대' : '템플릿 카드'))))));
+      let specificSec = '';
+      if (isChartBox) {
+        const deTarget = id === '__chartLeft' ? 'dualLeft' : (id === '__chartRight' ? 'dualRight' : 'slideChart');
+        const cObj = id === '__chartLeft' ? (sl.leftChart || {}) : (id === '__chartRight' ? (sl.rightChart || {}) : sl);
+        const hlOpts = ['<option value="-1">전체 컬러</option>']
+          .concat((cObj.labels || []).map((l, i) => `<option value="${i}" ${cObj.highlightIdx === i ? 'selected' : ''}>강조: ${esc(l)}</option>`))
+          .join('');
+        specificSec = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">차트 유형 · 데이터</div>
+          <button type="button" class="hs-btn primary" style="justify-content:center;" onclick="NewtHtmlSlides.openDataEditor('${deTarget}')">📊 미니 엑셀 표로 편집</button>
+          <div class="hs-seg">
+            ${[['bar', '막대'], ['hbar', '가로'], ['line', '선'], ['donut', '도넛']].map(([k, lbl]) => {
+              const fn = id === '__chartLeft' ? `NewtHtmlSlides.updateDualChart('leftChart','chartType','${k}')`
+                : (id === '__chartRight' ? `NewtHtmlSlides.updateDualChart('rightChart','chartType','${k}')`
+                  : `NewtHtmlSlides.updateSlideField('chartType','${k}')`);
+              return `<button type="button" class="${(cObj.chartType || 'bar') === k ? 'active' : ''}" onclick="${fn}">${lbl}</button>`;
+            }).join('')}
+          </div>
+          ${id === '__chartBox' ? `
+            <label class="hs-insp-lbl">스포트라이트 강조</label>
+            <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('highlightIdx',Number(this.value))">${hlOpts}</select>
+          ` : ''}
+        </div>`;
+      } else if (isTableBox && sl.type === 'table') {
+        const colOpts = (sl.headers || []).map((h, i) => `<option value="${i}" ${sl.highlightCol === i ? 'selected' : ''}>${i + 1}열: ${esc(String(h).slice(0, 10))}</option>`).join('');
+        specificSec = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">표 구조 편집</div>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('addRow')">+ 행 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('delRow')">- 행 삭제</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('addCol')">+ 열 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modTable('delCol')">- 열 삭제</button>
+          </div>
+          <label class="hs-insp-lbl">강조 열</label>
+          <select class="hs-insp-select" onchange="NewtHtmlSlides.updateSlideField('highlightCol',Number(this.value))"><option value="-1" ${sl.highlightCol === -1 ? 'selected' : ''}>강조 없음</option>${colOpts}</select>
+        </div>`;
+      } else if (isTableBox && sl.type === 'checklist') {
+        specificSec = `<div class="hs-insp-sec">
+          <div class="hs-insp-title">행 관리</div>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('tasks','add')">+ 행 추가</button>
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.modList('tasks','del')">- 마지막 삭제</button>
+          </div>
+        </div>`;
+      }
+      el.innerHTML = `
+        <div class="hs-insp-sec">
+          <button type="button" class="hs-btn" style="align-self:flex-start;height:26px;font-size:11px;" onclick="NewtHtmlSlides.clearSelection()">← 슬라이드 설정</button>
+          <div style="font-size:14px;font-weight:800;color:#4f46e5;">${esc(label)}</div>
+          <span style="font-size:11px;color:#64748b;">슬라이드 위 <b>⋮⋮ 이동</b> 손잡이를 끌어 위치를 조정할 수 있습니다.</span>
+        </div>
+        ${specificSec}
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">색상 · 크기 · 두께</div>
+          <div class="hs-insp-grid2">
+            <div><label class="hs-insp-lbl">${isArrowBox ? '화살표 색' : (isLineBox ? '선 색' : (isDotBox ? '점 색' : '채우기 색'))}</label><input type="color" class="hs-insp-color" value="${(isArrowBox ? st.color : st.bg)?.startsWith('#') ? (isArrowBox ? st.color : st.bg) : getActiveTheme().accent}" onchange="NewtHtmlSlides.applyStyleProp('${isArrowBox ? 'color' : 'bg'}',this.value)"/></div>
+            <div><label class="hs-insp-lbl">테두리 색</label><input type="color" class="hs-insp-color" value="${st.borderColor && st.borderColor.startsWith('#') ? st.borderColor : getActiveTheme().primary}" onchange="NewtHtmlSlides.applyStyleProp('borderColor',this.value)"/></div>
+            ${isLineBox ? `<div><label class="hs-insp-lbl">선 두께 (px)</label><input type="number" min="2" max="28" class="hs-insp-input" value="${st.heightPx || 4}" onchange="NewtHtmlSlides.applyStyleProp('heightPx',Number(this.value))"/></div>` : ''}
+            ${isDotBox ? `<div><label class="hs-insp-lbl">점 크기 (px)</label><input type="number" min="12" max="44" class="hs-insp-input" value="${st.sizePx || 18}" onchange="NewtHtmlSlides.applyStyleProp('sizePx',Number(this.value))"/></div>` : ''}
+            ${(!isLineBox && !isDotBox) ? `<div><label class="hs-insp-lbl">테두리 두께</label><input type="number" min="0" max="10" class="hs-insp-input" value="${st.borderWidth || 0}" onchange="NewtHtmlSlides.applyStyleProp('borderWidth',Number(this.value))"/></div>` : ''}
+            <div><label class="hs-insp-lbl">투명도 %</label><input type="number" min="10" max="100" class="hs-insp-input" value="${Math.round((st.opacity ?? 1) * 100)}" onchange="NewtHtmlSlides.applyStyleProp('opacity',Math.max(0.1,Math.min(1,Number(this.value)/100)))"/></div>
+          </div>
+          ${(!isLineBox && !isDotBox) ? `
+            <label class="hs-insp-lbl">크기 배율: ${Math.round((st.scale || 1) * 100)}%</label>
+            <input type="range" min="70" max="140" value="${Math.round((st.scale || 1) * 100)}" style="width:100%;" onchange="NewtHtmlSlides.applyStyleProp('scale',Number(this.value)/100)"/>
+          ` : ''}
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">위치 오프셋</div>
+          <div class="hs-insp-grid2">
+            <div><label class="hs-insp-lbl">가로 X (px)</label><input type="number" class="hs-insp-input" value="${st.dx || 0}" onchange="NewtHtmlSlides.applyStyleProp('dx',Number(this.value))"/></div>
+            <div><label class="hs-insp-lbl">세로 Y (px)</label><input type="number" class="hs-insp-input" value="${st.dy || 0}" onchange="NewtHtmlSlides.applyStyleProp('dy',Number(this.value))"/></div>
+          </div>
+          <div class="hs-insp-grid2">
+            <button type="button" class="hs-btn" onclick="NewtHtmlSlides.resetSelectedBindStyle()">초기화</button>
+            <button type="button" class="hs-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.hideSelectedBox()">숨기기 (삭제)</button>
+          </div>
+        </div>
+        <div class="hs-insp-sec">
+          <div class="hs-insp-title">호버 주석 (마우스 툴팁)</div>
+          <input id="hsInspTipTitle" class="hs-insp-input" placeholder="주석 제목 (선택)" value="${esc(curTip.title)}" onchange="NewtHtmlSlides.setSelectedTooltip(this.value, document.getElementById('hsInspTipBody')?.value || '')"/>
+          <textarea id="hsInspTipBody" class="hs-insp-textarea" style="min-height:60px;" placeholder="마우스를 올리면 표시될 설명..." onchange="NewtHtmlSlides.setSelectedTooltip(document.getElementById('hsInspTipTitle')?.value || '', this.value)">${esc(curTip.body)}</textarea>
+          <button type="button" class="hs-btn" style="color:#b91c1c;" onclick="NewtHtmlSlides.clearSelectedTooltip()">주석 삭제</button>
+        </div>
+      `;
+      return;
+    }
+
     // CASE 3: Slide Settings
     const def = C().getTypeDef(sl.type);
     let contextual = '';
@@ -1899,7 +2127,8 @@
       it[prop] = val;
       if (it.type === 'line' && (prop === 'color' || prop === 'bg')) it.borderColor = val;
     } else {
-      const st = ensureBindStyleObj(state.selectedTarget.path);
+      const key = currentElStyleKey();
+      const st = key ? ensureBindStyleObj(key) : null;
       if (!st) return;
       st[prop] = val;
     }
@@ -1931,7 +2160,8 @@
       if (!it) return;
       it[flag] = !it[flag];
     } else {
-      const st = ensureBindStyleObj(state.selectedTarget.path);
+      const key = currentElStyleKey();
+      const st = key ? ensureBindStyleObj(key) : null;
       if (!st) return;
       st[flag] = !st[flag];
     }
@@ -1996,7 +2226,8 @@
       it.x = Math.round((it.x || 0) + dx);
       it.y = Math.round((it.y || 0) + dy);
     } else {
-      const st = ensureBindStyleObj(state.selectedTarget.path);
+      const key = currentElStyleKey();
+      const st = key ? ensureBindStyleObj(key) : null;
       if (!st) return;
       st.dx = Math.round((st.dx || 0) + dx);
       st.dy = Math.round((st.dy || 0) + dy);
@@ -2587,14 +2818,27 @@
 
   function resetSelectedBindStyle() {
     const sl = currentSlide();
-    if (!sl || state.selectedTarget?.kind !== 'bind' || !sl.elStyles) return;
+    const key = currentElStyleKey();
+    if (!sl || !key || !sl.elStyles) return;
     pushUndo();
-    const keepTip = sl.elStyles[state.selectedTarget.path]?.tooltip;
-    delete sl.elStyles[state.selectedTarget.path];
-    if (keepTip) sl.elStyles[state.selectedTarget.path] = { tooltip: keepTip };
+    const keepTip = sl.elStyles[key]?.tooltip;
+    delete sl.elStyles[key];
+    if (keepTip) sl.elStyles[key] = { tooltip: keepTip };
     saveState();
     renderAll();
     toast('선택 요소의 위치와 서식이 초기화되었습니다. (호버 주석은 유지됩니다)');
+  }
+
+  function hideSelectedBox() {
+    if (state.selectedTarget?.kind !== 'box') return;
+    const key = currentElStyleKey();
+    if (!key) return;
+    pushUndo();
+    ensureBindStyleObj(key).hidden = true;
+    state.selectedTarget = null;
+    saveState();
+    renderAll();
+    toast('선택한 요소를 숨겼습니다. (Ctrl+Z로 복원할 수 있습니다)');
   }
 
   /* ==================== HOVER TOOLTIP API & MODALS ==================== */
@@ -2625,7 +2869,8 @@
   function getSelectedTooltip() {
     if (!state.selectedTarget) return null;
     if (state.selectedTarget.kind === 'free') return normalizeTipObj(getSelectedFree()?.tooltip);
-    return normalizeTipObj(currentSlide()?.elStyles?.[state.selectedTarget.path]?.tooltip);
+    const key = currentElStyleKey();
+    return key ? normalizeTipObj(currentSlide()?.elStyles?.[key]?.tooltip) : null;
   }
 
   function setSelectedTooltip(title, body) {
@@ -2642,7 +2887,8 @@
       if (!cleanTitle && !cleanBody) delete it.tooltip;
       else it.tooltip = { title: cleanTitle, body: cleanBody };
     } else {
-      const st = ensureBindStyleObj(state.selectedTarget.path);
+      const key = currentElStyleKey();
+      const st = key ? ensureBindStyleObj(key) : null;
       if (!st) return;
       if (!cleanTitle && !cleanBody) delete st.tooltip;
       else st.tooltip = { title: cleanTitle, body: cleanBody };
@@ -2732,7 +2978,8 @@
           else it.tooltip = { title, body };
         }
       } else {
-        const st = ensureBindStyleObj(state.selectedTarget.path);
+        const key = currentElStyleKey();
+        const st = key ? ensureBindStyleObj(key) : null;
         if (st) {
           if (!title && !body) delete st.tooltip;
           else st.tooltip = { title, body };
@@ -2859,6 +3106,9 @@
     state.selectedTarget = null;
     saveState();
     renderAll();
+    requestAnimationFrame(() => {
+      document.querySelector('#hsRailList .hs-thumb-row.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
     toast(`'${C().getTypeDef(typeId).name}' 슬라이드가 추가되었습니다.`);
   }
 
@@ -3670,13 +3920,13 @@
   root.NewtHtmlSlides = {
     init, onEnterMode, setExternalZoom, undo, redo,
     openLayoutPicker, openTemplateModal, openAiModal, closeModals,
-    addSlide, convertSlideType, moveSlide, duplicateSlide, deleteSlide,
+    addSlide, reorderSlide, convertSlideType, moveSlide, duplicateSlide, deleteSlide,
     setTheme, toggleCurrentVariant, setSlideCustomBg, setDeckFooter, setShowNumbers, setNotes,
     updateSlideField, updateChartCsv, updateDualChart, updateDualChartCsv, modTable, modList, applyTemplate, createNewDeck,
     addFreeItem, triggerFreeImageUpload, applyStyleProp, nudgeFontSize, toggleStyleFlag,
     updateFreeProp, updateFreeChartCsv, reorderSelectedFree, alignSelectedFree,
     copySelectedFree, cutSelectedFree, pasteFreeItem, duplicateSelectedFree, deleteSelectedFree,
-    resetSelectedBindStyle, clearSelection,
+    resetSelectedBindStyle, hideSelectedBox, clearSelection,
     openShapeGallery, addShapePreset, convertSelectedToShape,
     togglePointEditMode, exitPointEditMode, toggleShapeSmooth, toggleShapeClosed,
     toggleVertexCurve, deleteSelectedVertex, flipSelectedShape, setShapeDash, toggleShapeArrow,

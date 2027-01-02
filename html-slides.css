@@ -732,6 +732,80 @@ body:not(.theme-slides) #toolsTabLabel {
   border-radius: 6px;
 }
 
+.ns-box-selected {
+  outline: 2.5px solid #4f46e5 !important;
+  outline-offset: 4px;
+}
+
+#hsStageSizer [data-box-el]:hover:not(.ns-box-selected) {
+  outline: 1.5px dashed rgba(79, 70, 229, 0.45);
+  outline-offset: 3px;
+}
+
+.ns-box-action-pill {
+  position: absolute;
+  z-index: 46;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #3730a3;
+  border: 1.5px solid #6366f1;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.ns-box-action-pill:hover {
+  background: #eef2ff;
+}
+
+/* Rail Drag & Drop Reordering (v31) */
+.hs-thumb-row {
+  cursor: grab;
+  transition: opacity .12s ease;
+}
+
+.hs-thumb-row:active { cursor: grabbing; }
+.hs-thumb-row.dragging { opacity: 0.4; }
+
+.hs-thumb-row.drop-before::before,
+.hs-thumb-row.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 20px;
+  right: 2px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.18);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.hs-thumb-row.drop-before::before { top: -7px; }
+.hs-thumb-row.drop-after::after { bottom: -7px; }
+
+@media (max-width: 900px) {
+  .hs-thumb-row.drop-before::before,
+  .hs-thumb-row.drop-after::after {
+    top: 2px;
+    bottom: 2px;
+    left: auto;
+    right: auto;
+    width: 3.5px;
+    height: auto;
+  }
+  .hs-thumb-row.drop-before::before { left: -6px; }
+  .hs-thumb-row.drop-after::after { right: -6px; }
+}
+
 .ns-bind-drag-pill {
   position: absolute;
   z-index: 45;
